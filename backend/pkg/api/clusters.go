@@ -114,25 +114,19 @@ func (s *server) listClusters(c *gin.Context) {
 		return
 	}
 
-	grants := map[uint]db.UserClusterAccess{}
-	if !user.IsAdmin() {
-		grants, err = s.store.AccessForUser(ctx, user.ID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
-			return
-		}
+	grants, ok := s.grantsFor(c, user)
+	if !ok {
+		return
 	}
 
 	out := make([]clusterResponse, 0, len(clusters))
 	for _, cluster := range clusters {
-		if user.IsAdmin() {
-			out = append(out, s.withTunnelState(toClusterResponse(cluster, db.K8sRoleClusterAdmin, nil)))
-			continue
+		grant, _ := effectiveGrant(c, user, &cluster, grants)
+		var namespaces []string
+		if !user.IsAdmin() {
+			namespaces = grant.NamespaceList()
 		}
-		grant := grants[cluster.ID]
-		out = append(out, s.withTunnelState(
-			toClusterResponse(cluster, grant.K8sRole, grant.NamespaceList()),
-		))
+		out = append(out, s.withTunnelState(toClusterResponse(cluster, grant.K8sRole, namespaces)))
 	}
 
 	c.JSON(http.StatusOK, gin.H{"clusters": out})
@@ -166,7 +160,7 @@ func (s *server) loadAuthorizedCluster(
 		return nil, nil, noGrant, "", false
 	}
 
-	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster.ID)
+	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster)
 	if !ok {
 		return nil, nil, noGrant, "", false
 	}

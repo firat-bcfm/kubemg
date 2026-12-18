@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kubemg/kubemg/backend/pkg/db"
 	"github.com/kubemg/kubemg/backend/pkg/observability"
@@ -332,29 +333,37 @@ func TestCreatingAnAlarmNeedsTheAlertmanagerAndTheNamespace(t *testing.T) {
 }
 
 func TestCanMute(t *testing.T) {
-	admin := &db.User{SystemRole: db.SystemRoleAdmin}
-	admin.Normalize()
-	user := &db.User{SystemRole: db.SystemRoleUser}
-	user.Normalize()
 	grant := func(role string, namespaces ...string) db.UserClusterAccess {
 		return db.UserClusterAccess{K8sRole: role, Namespaces: db.JoinNamespaces(namespaces)}
 	}
+	admin := &db.User{ID: 1, SystemRole: db.SystemRoleAdmin}
+	admin.Normalize()
+	adminGrant := func() db.UserClusterAccess {
+		got, _ := db.EffectiveGrant(admin, &db.Cluster{ID: 1, Environment: db.EnvProd}, nil, false, time.Now())
+		return got
+	}
+	full := adminGrant()
+	admin.ReadOnlyScope = db.ReadOnlyScopeProduction
+	readOnly := adminGrant()
+
 	cases := []struct {
-		user      *db.User
 		grant     db.UserClusterAccess
 		namespace string
 		want      bool
 	}{
-		{admin, db.UserClusterAccess{}, "", true},
-		{user, grant(db.K8sRoleView), "team-a", false},
-		{user, grant(db.K8sRoleEdit), "", true},
-		{user, grant(db.K8sRoleEdit, "team-a"), "team-a", true},
-		{user, grant(db.K8sRoleEdit, "team-a"), "team-b", false},
-		{user, grant(db.K8sRoleEdit, "team-a"), "", false},
-		{user, grant(db.K8sRoleClusterAdmin, "team-a"), "team-a", true},
+		{full, "", true},
+		{full, "team-a", true},
+		{readOnly, "", false},
+		{readOnly, "team-a", false},
+		{grant(db.K8sRoleView), "team-a", false},
+		{grant(db.K8sRoleEdit), "", true},
+		{grant(db.K8sRoleEdit, "team-a"), "team-a", true},
+		{grant(db.K8sRoleEdit, "team-a"), "team-b", false},
+		{grant(db.K8sRoleEdit, "team-a"), "", false},
+		{grant(db.K8sRoleClusterAdmin, "team-a"), "team-a", true},
 	}
 	for i, tc := range cases {
-		if got := canMute(tc.user, tc.grant, tc.namespace); got != tc.want {
+		if got := canMute(tc.grant, tc.namespace); got != tc.want {
 			t.Fatalf("case %d: canMute = %v, want %v", i, got, tc.want)
 		}
 	}

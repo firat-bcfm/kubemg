@@ -34,6 +34,9 @@ type Claims struct {
 	// is unlocked by it today, and a session minted before an account had to
 	// have a factor reads false rather than pretending otherwise.
 	MFA bool `json:"mfa,omitempty"`
+	// ReadOnly lowers every call made with this token to reading, whatever the
+	// account may do. It is carried by a proxy token and nothing clears it.
+	ReadOnly bool `json:"ro,omitempty"`
 	jwt.RegisteredClaims
 }
 

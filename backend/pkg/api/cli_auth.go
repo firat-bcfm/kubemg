@@ -592,27 +592,21 @@ func (s *server) cliClusters(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list clusters"})
 		return
 	}
-	grants := map[uint]db.UserClusterAccess{}
-	if !user.IsAdmin() {
-		if grants, err = s.store.AccessForUser(ctx, user.ID); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
-			return
-		}
+	grants, ok := s.grantsFor(c, user)
+	if !ok {
+		return
 	}
 	publicURL := strings.TrimRight(s.settings(ctx).PublicURL, "/")
 	out := make([]cliCluster, 0, len(clusters))
 	for _, cluster := range clusters {
+		grant, ok := effectiveGrant(c, user, &cluster, grants)
+		if !ok {
+			continue
+		}
 		entry := cliCluster{
 			ID: cluster.ID, Name: cluster.Name, Environment: cluster.Environment,
-			ConnectionMode: cluster.ConnectionMode, Role: db.K8sRoleClusterAdmin,
-		}
-		if !user.IsAdmin() {
-			grant, ok := grants[cluster.ID]
-			if !ok {
-				continue
-			}
-			entry.Role = grant.K8sRole
-			entry.Namespaces = grant.NamespaceList()
+			ConnectionMode: cluster.ConnectionMode, Role: grant.K8sRole,
+			Namespaces: grant.NamespaceList(),
 		}
 		if cluster.UsesAgent() && publicURL != "" {
 			entry.Server = fmt.Sprintf("%s/api/v1/clusters/%d/proxy", publicURL, cluster.ID)
@@ -663,7 +657,7 @@ func (s *server) cliCredential(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster"})
 		return
 	}
-	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster.ID)
+	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster)
 	if !ok {
 		return
 	}

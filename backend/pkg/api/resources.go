@@ -128,15 +128,6 @@ func (s *server) resourceCluster(c *gin.Context) (*db.User, *db.Cluster, db.User
 		})
 		return nil, nil, noGrant, false
 	}
-	// An admin has no stored grant; give them the cluster-admin identity the
-	// rest of KubeMG already assumes for them.
-	if user.IsAdmin() {
-		grant = db.UserClusterAccess{
-			UserID:    user.ID,
-			ClusterID: cluster.ID,
-			K8sRole:   db.K8sRoleClusterAdmin,
-		}
-	}
 	return user, cluster, grant, true
 }
 

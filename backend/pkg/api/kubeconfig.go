@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/kubemg/kubemg/backend/pkg/auth"
 	"github.com/kubemg/kubemg/backend/pkg/db"
 	"github.com/kubemg/kubemg/backend/pkg/k8s"
 )
@@ -386,34 +387,46 @@ func insecureProxyWarning(server string) string {
 const grantsCtxKey = "kubemg_grants"
 
 // authorizeCluster checks that the user may act on the cluster, returning their
-// grant (zero-valued for admins) and effective Kubernetes role. It writes the
-// error response itself when access is denied. The grant map is cached in the
-// gin context so that multiple authorizeCluster calls within one request (e.g.
-// listing clusters then checking one) pay the database round-trip only once.
-func (s *server) authorizeCluster(c *gin.Context, user *db.User, clusterID uint) (db.UserClusterAccess, string, bool) {
-	if user.IsAdmin() {
-		return db.UserClusterAccess{}, db.K8sRoleClusterAdmin, true
+// effective grant and Kubernetes role as db.EffectiveGrant decides them. It
+// writes the error response itself when access is denied.
+func (s *server) authorizeCluster(c *gin.Context, user *db.User, cluster *db.Cluster) (db.UserClusterAccess, string, bool) {
+	grants, ok := s.grantsFor(c, user)
+	if !ok {
+		return db.UserClusterAccess{}, "", false
 	}
-
-	var grants map[uint]db.UserClusterAccess
-	if cached, ok := c.Get(grantsCtxKey); ok {
-		grants = cached.(map[uint]db.UserClusterAccess)
-	} else {
-		var err error
-		grants, err = s.store.AccessForUser(c.Request.Context(), user.ID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
-			return db.UserClusterAccess{}, "", false
-		}
-		c.Set(grantsCtxKey, grants)
-	}
-
-	grant, ok := grants[clusterID]
+	grant, ok := effectiveGrant(c, user, cluster, grants)
 	if !ok {
 		c.JSON(http.StatusForbidden, gin.H{"error": "no access to this cluster"})
 		return db.UserClusterAccess{}, "", false
 	}
 	return grant, grant.K8sRole, true
+}
+
+// grantsFor loads the user's stored grants, or nothing for an administrator, who
+// has none. The map is cached in the gin context so that several decisions in
+// one request pay the database round-trip once.
+func (s *server) grantsFor(c *gin.Context, user *db.User) (map[uint]db.UserClusterAccess, bool) {
+	if user.IsAdmin() {
+		return nil, true
+	}
+	if cached, ok := c.Get(grantsCtxKey); ok {
+		return cached.(map[uint]db.UserClusterAccess), true
+	}
+	grants, err := s.store.AccessForUser(c.Request.Context(), user.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
+		return nil, false
+	}
+	c.Set(grantsCtxKey, grants)
+	return grants, true
+}
+
+// effectiveGrant is db.EffectiveGrant for the credential this request carries.
+func effectiveGrant(
+	c *gin.Context, user *db.User, cluster *db.Cluster, grants map[uint]db.UserClusterAccess,
+) (db.UserClusterAccess, bool) {
+	claims, ok := auth.ClaimsFrom(c)
+	return db.EffectiveGrant(user, cluster, grants, ok && claims.ReadOnly, time.Now())
 }
 
 // resolveNamespace picks the kubeconfig's default namespace, enforcing the
