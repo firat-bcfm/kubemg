@@ -73,6 +73,10 @@ var Verbs = []string{
 //     being taken away or stood in for. Each one weakens how an account
 //     authenticates, which is exactly what an attacker holding a session wants
 //     done quietly.
+//   - read-only-on / read-only-off: somebody lowering their own access, and
+//     ending that early. With the refusals in between they are the answer to
+//     "what could the assistant do in production, and from when", so neither
+//     end of the window may be missing.
 //   - jit-*: somebody being granted a stronger role than they hold, and for how
 //     long. These are the *fewest* rows in the table and the ones an auditor opens
 //     first — a suppressible privilege escalation record would make the whole
@@ -95,6 +99,8 @@ var alwaysRecorded = map[string]bool{
 	"mfa-reset":          true,
 	"mfa-remove":         true,
 	"mfa-recovery-used":  true,
+	"read-only-on":       true,
+	"read-only-off":      true,
 	"jit-request":        true,
 	"jit-approve":        true,
 	"jit-reject":         true,

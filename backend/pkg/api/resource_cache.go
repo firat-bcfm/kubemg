@@ -94,11 +94,7 @@ func (s *server) cachedRead() gin.HandlerFunc {
 
 		key, ok := s.readCacheKey(c)
 		if !ok {
-			// No identity on the request: nothing to key an entry to, so this is
-			// read live. RequireAuth runs first on every route this wraps, so in
-			// practice this is unreachable.
-			c.Next()
-			return
+			return // the account could not be resolved; already answered
 		}
 
 		if !noCacheRequested(c.Request) {
@@ -164,16 +160,30 @@ func (s *server) readTTL(c *gin.Context) time.Duration {
 // readCacheKey is the question plus who is asking it: the cluster, the caller
 // and their privilege, the exact path — which carries the pod or object name —
 // and the query in a canonical order.
+//
+// Read-only mode is part of who is asking. The role in the token does not move
+// when the mode does, and without this an answer read as cluster-admin would go
+// on being served for a few seconds after the person lowered their access.
 func (s *server) readCacheKey(c *gin.Context) (string, bool) {
 	claims, ok := auth.ClaimsFrom(c)
 	if !ok {
+		auth.RefuseSession(c, "missing bearer token")
 		return "", false
+	}
+	user, ok := s.currentUser(c)
+	if !ok {
+		return "", false
+	}
+	readOnly := ""
+	if mode := user.ReadOnly(); mode.Active(time.Now()) {
+		readOnly = "read-only:" + mode.Scope
 	}
 	return cache.Key(
 		"v1",
 		c.Param("id"),
 		strconv.FormatUint(uint64(claims.UserID), 10),
 		claims.Role,
+		readOnly,
 		c.Request.URL.Path,
 		cache.SortedQuery(c.Request.URL.Query()),
 	), true

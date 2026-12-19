@@ -79,6 +79,10 @@ type Store interface {
 	// TakeMFAChallenge, TakeMFACeremony), so the same code, signature or
 	// challenge cannot be spent twice across replicas.
 	MFAState(ctx context.Context, userID uint) (db.MFAState, error)
+	// SetReadOnly never narrows a mode that is on; EndReadOnly does, and only
+	// the browser's route reaches it. See read_only.go.
+	SetReadOnly(ctx context.Context, userID uint, next db.ReadOnlyState, now time.Time) (*db.User, error)
+	EndReadOnly(ctx context.Context, userID uint) error
 	MFAEnrolledUserIDs(ctx context.Context) ([]uint, error)
 	MFAFactorByID(ctx context.Context, userID, id uint) (*db.MFAFactor, error)
 	CreatePendingMFAFactor(ctx context.Context, factor *db.MFAFactor) error
@@ -850,6 +854,13 @@ func NewRouter(opts Options) *gin.Engine {
 		// a live session is not enough to change it.
 		v1.POST("/auth/password", requireAuth, s.changePassword)
 
+		// Read-only mode: lowering your own access for a while. Ending it early
+		// is a console session's act and has no counterpart among the CLI's
+		// routes below. See read_only.go.
+		v1.GET("/auth/me/read-only", requireAuth, s.showReadOnly)
+		v1.POST("/auth/me/read-only", requireAuth, s.setReadOnly)
+		v1.POST("/auth/me/read-only/end", requireAuth, s.endReadOnly)
+
 		// A second factor. The code step of a sign-in, the challenge half of
 		// enrolment and a security key's ceremony for either are
 		// unauthenticated by necessity — the person holds a challenge, not yet
@@ -948,6 +959,9 @@ func NewRouter(opts Options) *gin.Engine {
 		cli := v1.Group("/auth/cli", s.requireCLISession)
 		cli.GET("/clusters", s.cliClusters)
 		cli.POST("/credential", s.cliCredential)
+		// Turning read-only mode on or widening it. There is no route here that
+		// ends it: an assistant holding the terminal would hold that too.
+		cli.POST("/read-only", s.cliSetReadOnly)
 		cli.POST("/logout", s.cliLogout)
 
 		// The CLI sessions in the register, under the kubeconfig register's read

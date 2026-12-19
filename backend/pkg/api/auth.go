@@ -66,7 +66,9 @@ type userResponse struct {
 	// moment having passed — the console's cue to show its change screen.
 	PasswordExpiresAt      *time.Time `json:"password_expires_at,omitempty"`
 	PasswordChangeRequired bool       `json:"password_change_required,omitempty"`
-	CreatedAt              time.Time  `json:"created_at"`
+	// ReadOnly is read-only mode while it is on, absent otherwise.
+	ReadOnly  *readOnlyView `json:"read_only,omitempty"`
+	CreatedAt time.Time     `json:"created_at"`
 }
 
 type loginResponse struct {
@@ -95,6 +97,7 @@ func toUserResponse(u *db.User) userResponse {
 		SlackUserID:       normalized.SlackUserID,
 		LastLoginAddr:     normalized.LastLoginAddr,
 		PasswordChangedAt: passwordChangedAt(normalized),
+		ReadOnly:          readOnlyViewOf(&normalized, time.Now()),
 		CreatedAt:         normalized.CreatedAt,
 	}
 }

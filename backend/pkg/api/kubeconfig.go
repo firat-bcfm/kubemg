@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/kubemg/kubemg/backend/pkg/auth"
+	"github.com/kubemg/kubemg/backend/pkg/bastion"
 	"github.com/kubemg/kubemg/backend/pkg/db"
 	"github.com/kubemg/kubemg/backend/pkg/k8s"
 )
@@ -115,6 +116,15 @@ func (s *server) generateKubeconfig(c *gin.Context) {
 			return
 		}
 		s.agentKubeconfig(c, user, cluster, namespace, k8sRole, ttl)
+		return
+	}
+	// What the cluster mints here never passes the gateway again, so nothing
+	// could hold it to reading.
+	if grant.ReadOnly != nil {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": bastion.ReadOnlyNotice(grant.ReadOnly) +
+				" A kubeconfig for a direct-mode cluster cannot be limited to reading, so none is issued.",
+		})
 		return
 	}
 	if s.tokens == nil {

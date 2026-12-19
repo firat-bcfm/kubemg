@@ -348,6 +348,7 @@ func (p *Proxy) serveUpgradeStream(c *gin.Context, tunnel *Tunnel, event *Event,
 	// becoming a tunnel frame past the agent's read limit, which would drop
 	// the tunnel — every session on the cluster — rather than this one.
 	conn.SetReadLimit(MaxSessionMessage)
+	defer p.BeginSession(event.UserID, event.ClusterID)()
 
 	event.Status = http.StatusSwitchingProtocols
 	event.Phase = PhaseOpen

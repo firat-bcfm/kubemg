@@ -1,6 +1,14 @@
 package db
 
-import "time"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
 
 /*
  * Read-only mode: a person lowers their own access for a while.
@@ -76,14 +84,6 @@ func (r ReadOnlyState) Narrower(current ReadOnlyState, now time.Time) bool {
 	return current.Until == nil || r.Until.Before(*current.Until)
 }
 
-// Same reports whether two states hold for the same clusters and time.
-func (r ReadOnlyState) Same(other ReadOnlyState) bool {
-	if r.Scope != other.Scope || (r.Until == nil) != (other.Until == nil) {
-		return false
-	}
-	return r.Until == nil || r.Until.Equal(*other.Until)
-}
-
 // ReadOnlyLimit is carried on a grant that has been lowered, and says why. It is
 // on the grant and not read off the user again downstream, because KubeMG makes
 // calls of its own in a person's name (the metrics hop) with a grant it built:
@@ -153,4 +153,61 @@ func EffectiveGrant(
 	limit.TeamsWithheld = true
 	grant.ReadOnly = &limit
 	return grant, true
+}
+
+// ErrReadOnlyNarrower refuses a change to the mode that would give access back.
+var ErrReadOnlyNarrower = errors.New("read-only mode would cover less than it does now")
+
+// SetReadOnly turns the mode on, or widens one that is on, and answers the
+// account as it then stands. A state narrower than the one held is
+// ErrReadOnlyNarrower, with the account unchanged.
+//
+// The row is locked across the comparison and the write: two requests that each
+// compared against the same old state could otherwise land in the order that
+// gives access back.
+func (s *Store) SetReadOnly(ctx context.Context, id uint, next ReadOnlyState, now time.Time) (*User, error) {
+	var narrower bool
+	err := s.gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user User
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id", "read_only_until", "read_only_scope").First(&user, id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("set read-only mode: %w", err)
+		}
+		if next.Narrower(user.ReadOnly(), now) {
+			narrower = true
+			return nil
+		}
+		return writeReadOnly(tx, id, next)
+	})
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.UserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if narrower {
+		return user, ErrReadOnlyNarrower
+	}
+	return user, nil
+}
+
+// EndReadOnly turns the mode off. Who may ask for that is the caller's to
+// decide before this is reached.
+func (s *Store) EndReadOnly(ctx context.Context, id uint) error {
+	return writeReadOnly(s.gdb.WithContext(ctx), id, ReadOnlyState{})
+}
+
+func writeReadOnly(tx *gorm.DB, id uint, state ReadOnlyState) error {
+	if err := tx.Model(&User{}).Where("id = ?", id).Updates(map[string]any{
+		"read_only_until": state.Until,
+		"read_only_scope": state.Scope,
+	}).Error; err != nil {
+		return fmt.Errorf("write read-only mode: %w", err)
+	}
+	return nil
 }

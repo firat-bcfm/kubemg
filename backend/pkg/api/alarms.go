@@ -703,6 +703,7 @@ var auditVerbVocabulary = append(
 	bastion.VerbAgentDisplaced, bastion.VerbAgentTokenRotate, bastion.VerbAgentTeamGroups, bastion.VerbGroupK8sName,
 	verbMFAReset, verbMFARemove, verbMFARecoveryUsed,
 	verbCLILogin, verbCLISessionRevoke,
+	verbReadOnlyOn, verbReadOnlyOff,
 	verbPasswordExpire,
 	verbRiskAccept, verbRiskWithdraw,
 )

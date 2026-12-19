@@ -149,6 +149,8 @@ type Proxy struct {
 	clientUpgrader websocket.Upgrader
 	// agentNS is where the agent runs; see agentns.go.
 	agentNS agentNamespaces
+	// sessions counts the exec, attach and port-forward sessions open here.
+	sessions openSessions
 }
 
 // ProxyOptions wires the proxy handler.
