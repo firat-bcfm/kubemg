@@ -34,6 +34,13 @@ var ErrNotReadOnly = errors.New("the server did not confirm a read-only credenti
 // ErrNoReadOnlyMode is a server that has no read-only mode to turn on.
 var ErrNoReadOnlyMode = errors.New("the server did not turn read-only mode on - it may be older than this kubemg")
 
+// ErrNoAssistants is a server that has nowhere for an assistant to connect.
+var ErrNoAssistants = errors.New("the server has no endpoint for assistants - it may be older than this kubemg")
+
+// ErrStream is an answer that does not end, which a line in and a line out
+// cannot carry.
+var ErrStream = errors.New("the server answered with a stream")
+
 // Client is one server.
 type Client struct {
 	Server string
@@ -313,6 +320,60 @@ func (c *Client) Static(ctx context.Context, refresh string, clusterID uint, nam
 		return StaticKubeconfig{}, ErrNotReadOnly
 	}
 	return out, sessionErr(err)
+}
+
+// MCPToken mints the token an assistant's calls travel with: the MCP endpoint
+// and nothing else, for minutes.
+func (c *Client) MCPToken(ctx context.Context, refresh string) (Credential, error) {
+	var credential Credential
+	err := c.do(ctx, http.MethodPost, "/api/v1/auth/cli/mcp", refresh, nil, &credential)
+	var refusal *apiError
+	if errors.As(err, &refusal) && refusal.Status == http.StatusNotFound {
+		return Credential{}, ErrNoAssistants
+	}
+	return credential, sessionErr(err)
+}
+
+// mcpTimeout bounds one message. A tool may make several reads down a tunnel,
+// so it is longer than the rest of this client waits.
+const mcpTimeout = 2 * time.Minute
+
+// maxMCPAnswer bounds one answer. The server cuts its own far below this.
+const maxMCPAnswer = 4 << 20
+
+// PostMCP sends one JSON-RPC message and returns the status and body as they
+// came: what they mean is the bridge's to say.
+func (c *Client) PostMCP(ctx context.Context, token string, header http.Header, message []byte) (int, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, mcpTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Server+"/api/v1/mcp", bytes.NewReader(message))
+	if err != nil {
+		return 0, nil, err
+	}
+	for name, values := range header {
+		req.Header[name] = values
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+token)
+	patient := *c.HTTP
+	patient.Timeout = 0 // the context above is the bound
+	resp, err := patient.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("cannot reach %s: %w", c.Server, err)
+	}
+	defer resp.Body.Close()
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return 0, nil, ErrStream
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPAnswer+1))
+	if err != nil {
+		return 0, nil, fmt.Errorf("the answer from %s was cut off: %w", c.Server, err)
+	}
+	if len(body) > maxMCPAnswer {
+		return 0, nil, fmt.Errorf("the answer from %s is too large", c.Server)
+	}
+	return resp.StatusCode, body, nil
 }
 
 // Logout ends the session on the server.

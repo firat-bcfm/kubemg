@@ -10,6 +10,7 @@ import {
 } from '../api/client'
 import type { IssuedKubeconfig, KubeconfigPolicy, KubeconfigRevokeAllResult } from '../api/types'
 import { AppShell } from '../components/AppShell'
+import { AssistantSetup } from '../components/AssistantSetup'
 import { CliCommands } from '../components/CliCommands'
 import { CliSessionsPanel } from '../components/CliSessionsPanel'
 import { PasswordSheet } from '../components/PasswordSheet'
@@ -426,7 +427,8 @@ function expiryTitle(row: IssuedKubeconfig): string {
 
 /**
  * How to get kubectl access without a file, on the holder's own reading: the
- * download and the two commands, with this server filled in.
+ * download and the two commands, with this server filled in. Then the same for
+ * an AI assistant, where this server takes one.
  */
 function CommandLinePanel() {
   const [policy, setPolicy] = useState<KubeconfigPolicy | null>(null)
@@ -442,11 +444,11 @@ function CommandLinePanel() {
     }
   }, [])
   return (
-    <Panel
-      title="Use the command line"
-      bodyClassName="p-4"
-    >
-      <CliCommands serverURL={policy?.server_url ?? ''} fingerprints={policy?.tls_fingerprints} showInstall />
-    </Panel>
+    <>
+      <Panel title="Use the command line" bodyClassName="p-4">
+        <CliCommands serverURL={policy?.server_url ?? ''} fingerprints={policy?.tls_fingerprints} showInstall />
+      </Panel>
+      {policy?.mcp_enabled ? <AssistantSetup serverURL={policy.server_url ?? ''} /> : null}
+    </>
   )
 }

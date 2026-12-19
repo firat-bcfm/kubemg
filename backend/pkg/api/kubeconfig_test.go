@@ -619,3 +619,20 @@ func TestKubeconfigPolicyCarriesTheCertificateFingerprint(t *testing.T) {
 		t.Fatalf("no certificate of its own: %s", rec.Body.String())
 	}
 }
+
+// The console offers to connect an assistant only where one could connect.
+func TestKubeconfigPolicySaysWhetherAssistantsMayConnect(t *testing.T) {
+	env := newTestEnv(t)
+	user := env.store.addUser("dev", "pw", db.RoleUser)
+	for stored, want := range map[string]bool{"": true, "true": true, "false": false, "?": false} {
+		if err := env.store.PutSettings(t.Context(), map[string]string{db.SettingMCPEnabled: stored}, 0); err != nil {
+			t.Fatal(err)
+		}
+		got := decode[struct {
+			Enabled bool `json:"mcp_enabled"`
+		}](t, env.do(t, http.MethodGet, "/api/v1/kubeconfig/policy", env.tokenFor(t, user), nil)).Enabled
+		if got != want {
+			t.Errorf("%q: %v", stored, got)
+		}
+	}
+}

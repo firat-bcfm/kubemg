@@ -152,6 +152,10 @@ The question is never asked without a terminal: a script that meets an untrusted
 
 When the server names a CA for its clusters (a self-signed install does), that CA goes into the kubeconfig. When it names none, the CA the session was signed in with - the one you confirmed or passed with `--ca-file` - goes in instead, so kubectl verifies the server exactly as kubemg does.
 
+## Connecting an AI assistant
+
+`kubemg mcp` is what an AI assistant runs to read your clusters as you. You do not run it yourself: the assistant starts it, and it uses the sign-in you already have. See [AI assistants](assistants.md).
+
 ## In CI: machine accounts
 
 A pipeline has no browser. Give it a [machine account](machine-accounts.md) token in `KUBEMG_TOKEN` and name the cluster by its numeric id - a machine token is bound to one cluster:

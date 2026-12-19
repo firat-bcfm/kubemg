@@ -53,7 +53,8 @@ RUN for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd6
       CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
         -ldflags "-s -w -X main.version=${VERSION}" \
         -o /out/cli/$os-$arch/kubemg$ext ./cmd/kubemg || exit 1; \
-    done
+    done && \
+    go run ./tools/mcpb -version "${VERSION}" -in /out/cli -out /out/cli/kubemg.mcpb
 
 # --- server ------------------------------------------------------------------
 # Same approach as agent/Dockerfile: pinned to the builder, cross-compiled to the

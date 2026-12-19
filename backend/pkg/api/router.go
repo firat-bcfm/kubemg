@@ -832,6 +832,7 @@ func NewRouter(opts Options) *gin.Engine {
 		// on purpose — it is the open-source binary, and whoever needs it has
 		// not signed in yet. See cli_downloads.go.
 		router.GET("/downloads/cli", s.listCLIDownloads)
+		router.GET("/downloads/cli/"+cliExtension, s.downloadCLIExtension)
 		router.GET("/downloads/cli/:os/:arch", s.downloadCLI)
 
 		install := router.Group("/install/:token")

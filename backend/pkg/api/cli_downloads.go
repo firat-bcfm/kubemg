@@ -55,6 +55,10 @@ func (s *server) cliBinaryPath(goos, arch string) string {
 	return ""
 }
 
+// cliExtension is the Claude Desktop extension the image carries beside the
+// binaries: the same build, packed so that a person opens one file.
+const cliExtension = "kubemg.mcpb"
+
 // cliDigests remembers each binary's SHA-256 by its size and modification
 // time, so the list is not a 40 MB read per page view.
 type cliDigests struct {
@@ -102,12 +106,20 @@ type cliDownload struct {
 	SHA256 string `json:"sha256"`
 }
 
+type cliExtensionDownload struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
 type cliDownloadsResponse struct {
 	// Available is false on a server built without the binaries — a source
 	// checkout, the dev stack — and the console then points at ReleasesURL.
 	Available   bool          `json:"available"`
 	Downloads   []cliDownload `json:"downloads"`
 	ReleasesURL string        `json:"releases_url"`
+	// DesktopExtension is absent when this server does not carry it.
+	DesktopExtension *cliExtensionDownload `json:"desktop_extension,omitempty"`
 }
 
 // listCLIDownloads says which binaries this server carries.
@@ -133,6 +145,14 @@ func (s *server) listCLIDownloads(c *gin.Context) {
 		})
 	}
 	out.Available = len(out.Downloads) > 0
+	if s.cliDir != "" {
+		path := filepath.Join(s.cliDir, cliExtension)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			if sum, err := s.cliSums.of(path, info); err == nil {
+				out.DesktopExtension = &cliExtensionDownload{Path: "/downloads/cli/" + cliExtension, Size: info.Size(), SHA256: sum}
+			}
+		}
+	}
 	c.JSON(http.StatusOK, out)
 }
 
@@ -144,10 +164,20 @@ func (s *server) downloadCLI(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "no kubemg CLI is published for " + goos + "/" + arch})
 		return
 	}
+	serveCLIFile(c, path, cliBinaryName(goos))
+}
+
+// downloadCLIExtension serves the Claude Desktop extension.
+func (s *server) downloadCLIExtension(c *gin.Context) {
+	serveCLIFile(c, filepath.Join(s.cliDir, cliExtension), cliExtension)
+}
+
+// serveCLIFile hands out one of the files the image carries, under name.
+func serveCLIFile(c *gin.Context, path, name string) {
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		c.JSON(http.StatusNotFound, gin.H{
-			"error": "this server was built without the kubemg CLI binaries - download it from " + cliReleasesURL,
+			"error": "this server was built without it - download it from " + cliReleasesURL,
 		})
 		return
 	}
@@ -162,7 +192,7 @@ func (s *server) downloadCLI(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Type", "application/octet-stream")
-	c.Header("Content-Disposition", `attachment; filename="`+cliBinaryName(goos)+`"`)
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
 	c.Header("X-Content-Type-Options", "nosniff")
-	http.ServeContent(c.Writer, c.Request, cliBinaryName(goos), info.ModTime(), file)
+	http.ServeContent(c.Writer, c.Request, name, info.ModTime(), file)
 }

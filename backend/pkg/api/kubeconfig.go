@@ -295,6 +295,9 @@ func (s *server) kubeconfigPolicy(c *gin.Context) {
 		// public. Empty when the certificate is publicly trusted, which the
 		// CLI then never asks about.
 		"tls_fingerprints": s.tlsFingerprints,
+		// Whether the page that says how to connect an assistant has anything to
+		// connect it to.
+		"mcp_enabled": s.settings(ctx).MCPEnabled,
 	})
 }
 

@@ -194,7 +194,7 @@ refusal or error, any streaming call (`exec`/`attach`/`portforward`/`log
 | Unusable stored value | Read as off |
 | Takes effect | At once, for assistants already connected too |
 
-An assistant reads with the access of the person who connected it: their
+See [AI assistants](../access/assistants.md) for how one is connected. An assistant reads with the access of the person who connected it: their
 clusters, their role, their namespaces. Nothing it is offered changes anything,
 and every call it makes is in the [audit trail](../audit/trail.md#calls-an-assistant-made).
 

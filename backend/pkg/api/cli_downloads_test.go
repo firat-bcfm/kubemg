@@ -78,3 +78,28 @@ func TestAServerWithoutTheBinariesPointsAtTheReleases(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 }
+
+func TestTheDesktopExtensionIsOfferedWhereItIsCarried(t *testing.T) {
+	dir := withCLIBinaries(t, "linux-amd64")
+	env := newTestEnvWith(t, func(o *Options) { o.CLIDir = dir })
+	list := decode[cliDownloadsResponse](t, env.do(t, http.MethodGet, "/downloads/cli", "", nil))
+	if list.DesktopExtension != nil {
+		t.Fatalf("offered what is not there: %+v", list.DesktopExtension)
+	}
+	if rec := env.do(t, http.MethodGet, "/downloads/cli/kubemg.mcpb", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("absent: %d", rec.Code)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "kubemg.mcpb"), []byte("packed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list = decode[cliDownloadsResponse](t, env.do(t, http.MethodGet, "/downloads/cli", "", nil))
+	if list.DesktopExtension == nil || len(list.DesktopExtension.SHA256) != 64 {
+		t.Fatalf("list: %+v", list)
+	}
+	rec := env.do(t, http.MethodGet, list.DesktopExtension.Path, "", nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "packed" ||
+		rec.Header().Get("Content-Disposition") != `attachment; filename="kubemg.mcpb"` {
+		t.Fatalf("download: %d %v", rec.Code, rec.Header())
+	}
+}

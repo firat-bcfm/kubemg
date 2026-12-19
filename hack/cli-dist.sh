@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the kubemg CLI for every platform it is published for, as the archives
-# a release carries and a SHA256SUMS over them.
+# a release carries, the Claude Desktop extension made of three of them, and a
+# SHA256SUMS over them all.
 #
 #   hack/cli-dist.sh VERSION [OUT]     (OUT is relative to cli/, default dist)
 #
@@ -15,7 +16,7 @@ PLATFORMS=${CLI_PLATFORMS:-"linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 wi
 
 cd "$(dirname "$0")/../cli"
 rm -rf "$OUT"
-mkdir -p "$OUT"
+mkdir -p "$OUT/binaries"
 
 for target in $PLATFORMS; do
   os=${target%/*}
@@ -28,6 +29,8 @@ for target in $PLATFORMS; do
     -ldflags "-s -w -X main.version=$VERSION" \
     -o "$OUT/$name/kubemg$ext" ./cmd/kubemg
   cp LICENSE "$OUT/$name/"
+  mkdir -p "$OUT/binaries/$os-$arch"
+  cp "$OUT/$name/kubemg$ext" "$OUT/binaries/$os-$arch/"
   if [ "$os" = windows ]; then
     (cd "$OUT" && zip -qr "$name.zip" "$name")
   else
@@ -36,5 +39,12 @@ for target in $PLATFORMS; do
   rm -rf "${OUT:?}/$name"
 done
 
+# The extension needs these three; a build for one platform goes without it.
+if [ -f "$OUT/binaries/darwin-amd64/kubemg" ] && [ -f "$OUT/binaries/darwin-arm64/kubemg" ] &&
+  [ -f "$OUT/binaries/windows-amd64/kubemg.exe" ]; then
+  go run ./tools/mcpb -version "$VERSION" -in "$OUT/binaries" -out "$OUT/kubemg_${VERSION}.mcpb"
+fi
+rm -rf "${OUT:?}/binaries"
+
 (cd "$OUT" && sha256sum kubemg_* > SHA256SUMS)
-echo "built $(ls "$OUT" | grep -c '^kubemg_') archives in cli/$OUT"
+echo "built $(ls "$OUT" | grep -c '^kubemg_') files in cli/$OUT"

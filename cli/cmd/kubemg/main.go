@@ -57,6 +57,8 @@ Usage:
                   [--server URL]
   kubemg logout [--server URL]
   kubemg credential --server URL --cluster-id N     (run by kubectl, not by you)
+  kubemg mcp [--server URL] [--ca-file FILE  (with KUBEMG_TOKEN)]
+                                                    (run by an AI assistant)
   kubemg version
 
 update-kubeconfig with no cluster named lists the ones you can reach and asks
@@ -73,6 +75,9 @@ does the same to every credential kubectl asks for, on any context.
 readonly lowers your own access to reading, everywhere you use it, for 4 hours
 on production clusters unless told otherwise. Run it again to make it longer or
 wider; only the kubemg console, in a browser, can end it early.
+
+mcp connects an AI assistant to the server as you, over standard input and
+output. To add it to Claude Code: claude mcp add kubemg -- kubemg mcp
 
 KUBEMG_TOKEN, set to a machine account token, stands in for a session - the
 CI path. KUBEMG_SERVER names the server when --server is not given.
@@ -150,6 +155,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 		err = a.readOnlyMode(ctx, rest)
 	case "credential":
 		err = a.credential(ctx, rest)
+	case "mcp":
+		err = a.mcp(ctx, rest)
 	case "version", "--version":
 		fmt.Fprintf(a.stdout, "kubemg %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		return 0
@@ -209,7 +216,7 @@ func (a *app) resolveServer(flagValue string) (string, error) {
 	case 1:
 		return sessions[0].Server, nil
 	case 0:
-		return "", usageError("no server given and none signed in - run kubemg login --server URL")
+		return "", usageError("no server given and none signed in - " + a.loginHint("URL"))
 	}
 	return "", usageError("signed in to more than one server - say which with --server")
 }
@@ -218,13 +225,13 @@ func (a *app) resolveServer(flagValue string) (string, error) {
 func (a *app) session(server string) (store.Session, *client.Client, error) {
 	session, err := a.store.LoadSession(server)
 	if errors.Is(err, store.ErrNoSession) {
-		return store.Session{}, nil, fmt.Errorf("not signed in to %s - run: kubemg login --server %s", server, server)
+		return store.Session{}, nil, fmt.Errorf("not signed in to %s - %s", server, a.loginHint(server))
 	}
 	if err != nil {
 		return store.Session{}, nil, err
 	}
 	if !a.now().Before(session.ExpiresAt) {
-		return store.Session{}, nil, fmt.Errorf("the session for %s has ended - run: kubemg login --server %s", server, server)
+		return store.Session{}, nil, fmt.Errorf("the session for %s has ended - %s", server, a.loginHint(server))
 	}
 	// The client is built from the stored session's own server, so the refresh
 	// token only ever goes back to where it came from.
@@ -952,9 +959,19 @@ func (a *app) printCredential(token string, expiresAt time.Time) error {
 // explain turns an ended session into the one instruction that fixes it.
 func (a *app) explain(server string, err error) error {
 	if errors.Is(err, client.ErrSessionEnded) {
-		return fmt.Errorf("%w - run: kubemg login --server %s", err, server)
+		return fmt.Errorf("%w - %s", err, a.loginHint(server))
 	}
 	return err
+}
+
+// loginHint is the command that signs in again, naming this binary the way a
+// terminal finds it: one carried inside a desktop extension is on no PATH.
+func (a *app) loginHint(server string) string {
+	command := a.executable()
+	if strings.ContainsAny(command, " ()&'") {
+		command = `"` + command + `"`
+	}
+	return "run: " + command + " login --server " + server
 }
 
 // execCommand is what the exec entry runs: plain `kubemg` when that is this
