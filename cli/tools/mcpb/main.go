@@ -1,10 +1,11 @@
 // Command mcpb packs the kubemg binaries into a Claude Desktop extension: one
 // file that a person opens, or a team's owner uploads once for everybody.
 //
-//	go run ./tools/mcpb -version 1.2.3 -in DIR -out FILE
+//	go run ./tools/mcpb -version 1.2.3 -in DIR -out FILE [-registry FILE]
 //
 // DIR holds <os>-<arch>/kubemg[.exe], as the server's image lays them out. It
-// is a build tool and ships in nothing.
+// is a build tool and ships in nothing. -registry also writes the server.json
+// that lists this very file in the MCP registry.
 //
 // An extension is a zip with a manifest. The manifest picks a command by
 // operating system and cannot pick one by architecture, so the two macOS
@@ -15,6 +16,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
@@ -29,18 +31,19 @@ func main() {
 	version := flag.String("version", "", "the release this is")
 	in := flag.String("in", "", "directory of <os>-<arch>/kubemg binaries")
 	out := flag.String("out", "", "the .mcpb file to write")
+	registry := flag.String("registry", "", "also write the MCP registry's server.json here")
 	flag.Parse()
 	if *version == "" || *in == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := build(*version, *in, *out); err != nil {
+	if err := build(*version, *in, *out, *registry); err != nil {
 		fmt.Fprintln(os.Stderr, "mcpb:", err)
 		os.Exit(1)
 	}
 }
 
-func build(version, in, out string) error {
+func build(version, in, out, registry string) error {
 	var read [3][]byte
 	for i, path := range []string{"darwin-amd64/kubemg", "darwin-arm64/kubemg", "windows-amd64/kubemg.exe"} {
 		data, err := os.ReadFile(filepath.Join(in, path))
@@ -57,7 +60,35 @@ func build(version, in, out string) error {
 	if err := pack(&packed, version, mac, read[2]); err != nil {
 		return err
 	}
-	return os.WriteFile(out, packed.Bytes(), 0o644)
+	if err := os.WriteFile(out, packed.Bytes(), 0o644); err != nil || registry == "" {
+		return err
+	}
+	listing, err := serverJSON(version, filepath.Base(out), packed.Bytes())
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(registry, listing, 0o644)
+}
+
+// serverJSON is how the official MCP registry lists the extension. The address
+// is the release's, so it can be published only once the release is.
+func serverJSON(version, file string, extension []byte) ([]byte, error) {
+	body, err := json.MarshalIndent(map[string]any{
+		"$schema":     "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+		"name":        "io.github.kubemg/kubemg",
+		"title":       "KubeMG",
+		"description": "Read your Kubernetes clusters through KubeMG: your own access, read-only, every call recorded.",
+		"version":     version,
+		"repository":  map[string]string{"url": "https://github.com/kubemg/kubemg", "source": "github", "subfolder": "cli"},
+		"websiteUrl":  "https://kubemg.readthedocs.io/en/latest/access/assistants/",
+		"packages": []any{map[string]any{
+			"registryType": "mcpb",
+			"identifier":   "https://github.com/kubemg/kubemg/releases/download/v" + version + "/" + file,
+			"fileSha256":   fmt.Sprintf("%x", sha256.Sum256(extension)),
+			"transport":    map[string]string{"type": "stdio"},
+		}},
+	}, "", "  ")
+	return append(body, '\n'), err
 }
 
 const (

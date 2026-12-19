@@ -19,7 +19,7 @@ A reference such as **Pod api-7d9f · Logs** opens that object where the evidenc
 
 ## What it can read
 
-It reads through kubemg **as you**: your role, your namespaces, with [read-only mode](../access/read-only.md) on or off. It has the same tools as [an assistant on your own machine](../access/assistants.md#what-it-can-do), held to the one cluster the object is on.
+It reads through kubemg **as you**: your role, your namespaces, with [read-only mode](../access/read-only.md) on or off. It has the same tools as [an assistant on your own machine](../access/assistants.md#what-it-reads), held to the one cluster the object is on.
 
 - **It cannot change anything.** It has no tool that writes.
 - **It never gets the value of a Secret.** Logs and manifests pass through a filter for things that look like credentials. That is a best effort.

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the kubemg CLI for every platform it is published for, as the archives
 # a release carries, the Claude Desktop extension made of three of them, and a
-# SHA256SUMS over them all.
+# SHA256SUMS over them all. Beside the extension is the server.json that lists it
+# in the MCP registry.
 #
 #   hack/cli-dist.sh VERSION [OUT]     (OUT is relative to cli/, default dist)
 #
@@ -42,7 +43,8 @@ done
 # The extension needs these three; a build for one platform goes without it.
 if [ -f "$OUT/binaries/darwin-amd64/kubemg" ] && [ -f "$OUT/binaries/darwin-arm64/kubemg" ] &&
   [ -f "$OUT/binaries/windows-amd64/kubemg.exe" ]; then
-  go run ./tools/mcpb -version "$VERSION" -in "$OUT/binaries" -out "$OUT/kubemg_${VERSION}.mcpb"
+  go run ./tools/mcpb -version "$VERSION" -in "$OUT/binaries" -out "$OUT/kubemg_${VERSION}.mcpb" \
+    -registry "$OUT/kubemg_${VERSION}_server.json"
 fi
 rm -rf "${OUT:?}/binaries"
 

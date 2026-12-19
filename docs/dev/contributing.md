@@ -174,7 +174,18 @@ the maintainers' sequence:
    `.github/workflows/release.yml`, which scans and publishes the three images
    and the chart, then drafts the GitHub release from the tag's message.
    Publish the draft once the workflow is green.
-4. **Fast-forward `dev` to `master`.** The merge commit exists only on
+4. **List the release in the [MCP registry](https://registry.modelcontextprotocol.io)**,
+   after the draft is published, since the listing points at its files. The
+   release carries the listing beside the Claude Desktop extension it describes.
+   The sign-in has to be a member of the `kubemg` organization on GitHub:
+
+    ```bash
+    gh release download vX.Y.Z --pattern '*_server.json'
+    mcp-publisher login github
+    mcp-publisher publish kubemg_X.Y.Z_server.json
+    ```
+
+5. **Fast-forward `dev` to `master`.** The merge commit exists only on
    `master`, so without this step the two branches diverge by one commit per
    release:
 

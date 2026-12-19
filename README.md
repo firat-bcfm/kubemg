@@ -229,6 +229,12 @@ cluster-side audit can see: everything typed inside a shell is invisible to the 
 trail can be forwarded to a SIEM over syslog, and alarms route cluster events and kubemg's own
 audit records to Alertmanager, Slack, Teams, PagerDuty, ServiceNow or a webhook.
 
+**Assistants.** Claude Code, Claude Desktop, Cursor or anything else that speaks MCP can answer
+"why is this pod crashing?" from your clusters: as you, within your grant, read-only, with every
+call on the record. Connect your own model, and the console's **Investigate** does the same on an
+unhealthy workload. **Read-only mode** lowers everything you hold for a few hours while something
+runs as you.
+
 **Protect.** Command guardrails refuse a destructive call — `kubectl delete ns prod` at 03:00 —
 even from someone entitled to make it, including line by line inside an interactive shell.
 
@@ -374,17 +380,17 @@ timeline
         Hardening and packaging : Single-use install URLs : Secrets at rest : Helm chart : Air-gapped bundle
         Phase 7 so far : Traffic and dependency map
     section Next · Phase 7
-        Phase 7 : MCP servers : FinOps : Capacity heatmap : AI root-cause analysis : GitOps drift
+        Phase 7 : Assistants over MCP : FinOps : Capacity heatmap : Investigate : GitOps drift
 ```
 
 **Phase 7 in detail:**
 
 - [x] **Traffic and dependency map** — `Ingress → Service → Workload → Pod`, with broken links shown as broken
-- [ ] **MCP servers** — opt-in Kubernetes and Grafana MCP servers for AI assistants, read-only by default
-- [ ] **FinOps** — workload cost estimation, waste detection and right-sizing
-- [ ] **Node capacity heatmap** — allocation and oversubscription across the fleet
-- [ ] **AI root-cause analysis** — `CrashLoopBackOff`, `OOMKilled`, node pressure and log anomalies explained
-- [ ] **GitOps drift** — live state compared with the Git manifests that produced it
+- [x] **AI assistants over MCP** — read-only, within the grant of the person who connected one, every call recorded
+- [x] **FinOps** — workload cost estimation, waste detection and right-sizing
+- [x] **Node capacity heatmap** — allocation and oversubscription across the fleet
+- [x] **Investigate** — your own model explains why a workload is not healthy, with the evidence
+- [x] **GitOps drift** — live state compared with the Git manifests that produced it
 
 **Also open:**
 

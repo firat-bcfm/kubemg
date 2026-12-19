@@ -95,11 +95,42 @@ The command has to match word for word, the address included.
 
 **Turning it off.** [`mcp_enabled`](../reference/settings.md#mcp_enabled) stops every assistant at once, the ones already connected too.
 
-## What it can do
+**Paying for it.** An assistant runs on the plan of the person who uses it. A Claude Team plan also includes monthly API credits, which an owner claims on claude.ai; with a key from the Claude Console they can pay for [Investigate](../observability/investigate.md) in the console, for people who have no assistant of their own.
 
-- **It reads, and only reads.** No tool changes a cluster or kubemg. It can suggest a command; you run it.
-- **It sees what you see.** A namespace outside your grant is refused, and the assistant is told whether kubemg or the cluster refused.
-- **It never gets the value of a Secret.** Logs and manifests pass through a filter for things that look like credentials, which is a best effort: see [what an assistant reads leaves kubemg](../reference/settings.md#mcp_enabled).
+## What it reads
+
+Each tool is something the console already shows, cut down to what answers a question.
+
+| Tool | What it reads |
+|---|---|
+| `clusters_list` | The clusters you may reach, your role and namespaces on each, and whether the agent is connected |
+| `diagnose` | One workload or pod in one answer: conditions, events, container states, the log before the last restart, what it depends on, recent changes made through kubemg |
+| `resources_list` | The objects of one kind, cluster events and custom resources included |
+| `resource_describe`, `resource_yaml` | One object's conditions and events, or its manifest. Never a Secret's values |
+| `pod_logs`, `workload_logs` | The last lines of one container, or of a workload's pods together |
+| `dependencies` | What a workload needs, and which of it is missing |
+| `traffic_map` | The way from a route or a Service to its pods, and the hop that is broken |
+| `metrics` | The console's own charts, by name |
+| `logs_search` | The cluster's log datasource, gone pods included |
+| `alerts_list` | Alerts firing now |
+| `audit_search` | Who did what through kubemg. Only your own calls, unless you are an administrator |
+| `helm_releases` | Releases with chart, version, revision and status |
+| `waste_report`, `capacity` | Over-asked requests and unused storage, and each node's room. `capacity` needs access to the whole cluster |
+| `vulnerabilities` | Workloads with known vulnerabilities, where a scanner is connected |
+
+A long answer is cut, and says so. `metrics`, `logs_search` and `alerts_list` need the [datasource](../observability/datasources.md) they read.
+
+## What it can never do
+
+- **Change anything.** No tool writes, opens a shell or forwards a port, whatever it is told by a person or by a line in a log.
+- **Read a Secret's value**, or a Helm release's values.
+- **Reach further than you.** It holds no access of its own: take away your grant, and it has lost it too.
+- **Ask without leaving a record.**
+
+## What holds while it reads
+
+- **It sees what you see.** A namespace outside your grant is refused, and the assistant is told whether kubemg or the cluster refused. It can suggest a command; you run it.
+- **Logs and manifests are filtered.** They pass through a filter for things that look like credentials, which is a best effort: see [what an assistant reads leaves kubemg](../reference/settings.md#mcp_enabled).
 - **Everything it asks is recorded**, under your name and marked as an assistant's. See [Calls an assistant made](../audit/trail.md#calls-an-assistant-made).
 - **Ending your sign-in ends it.** `kubemg logout`, or **End** under **My credentials → CLI sessions**, and the next question is refused.
 

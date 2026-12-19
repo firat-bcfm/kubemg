@@ -119,6 +119,7 @@ A figure kubemg could not read shows a dash, never a zero. Counts are read when 
 | Access | Users, groups, effective-permission merging, SSO federation, machine accounts, just-in-time elevation | [The access model](../access/model.md) |
 | Guardrails | Refuses destructive commands on kubemg's own authority, including inside an interactive shell | [Command guardrails](../access/guardrails.md) |
 | Audit | A queryable trail with session replay, and a recordings index | [Audit trail](../audit/trail.md), [Session recording](../audit/session-recording.md) |
+| Assistants | Claude Code, Claude Desktop or Cursor read your clusters as you, and **Investigate** asks your own model why something is broken. Neither can write | [AI assistants](../access/assistants.md), [Investigate](../observability/investigate.md) |
 | Alarms | Routes cluster events and kubemg's own audit records to Alertmanager, Slack, Teams, PagerDuty, ServiceNow or a SIEM webhook | [Alarms and integrations](../audit/alarms.md) |
 | Audit forwarding | Pushes the complete trail to a syslog collector as RFC 5424 with a JSON message, for a SIEM that cannot tail the container's log stream | [Forwarding the trail](../audit/trail.md#forwarding-the-trail) |
 
