@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubemg/kubemg/backend/pkg/db"
 )
@@ -28,6 +29,17 @@ func (f *fakeStore) PutAIModelConfig(_ context.Context, config *db.AIModelConfig
 func (f *fakeStore) DeleteAIModelConfig(_ context.Context) error {
 	f.aiModel = nil
 	return nil
+}
+
+func (f *fakeStore) SpendAIQuestion(_ context.Context, userID uint, _ time.Time, limit int) (bool, error) {
+	if f.aiQuestions[userID] >= limit {
+		return false, nil
+	}
+	if f.aiQuestions == nil {
+		f.aiQuestions = map[uint]int{}
+	}
+	f.aiQuestions[userID]++
+	return true, nil
 }
 
 func TestAIModelSettings(t *testing.T) {

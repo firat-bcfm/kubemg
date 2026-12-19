@@ -140,6 +140,7 @@ nav:
           - Datasources: observability/datasources.md
           - Metrics and logs: observability/metrics-and-logs.md
           - Cluster alerts: observability/alerts.md
+          - Investigate: observability/investigate.md
           - The assistant's model: observability/ai-model.md
       - Audit:
           - Audit trail: audit/trail.md

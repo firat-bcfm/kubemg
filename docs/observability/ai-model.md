@@ -1,6 +1,6 @@
 # The assistant's model
 
-kubemg can ask a language model to look into an unhealthy workload. It has no model of its own: an administrator connects one under **Settings → AI model**. Until then nothing in the console mentions it and nothing is sent anywhere.
+kubemg can ask a language model to [look into an unhealthy workload](investigate.md). It has no model of its own: an administrator connects one under **Settings → AI model**. Until then nothing in the console mentions it and nothing is sent anywhere.
 
 [Assistants that connect from your own machine](../access/assistants.md), such as Claude Code, need none of this. They bring their own model.
 

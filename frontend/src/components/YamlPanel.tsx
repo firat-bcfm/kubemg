@@ -64,7 +64,7 @@ export function YamlPanel({
 
   const [manifest, setManifest] = useState<ResourceManifest | null>(null)
   const [draft, setDraft] = useState('')
-  const [editing, setEditing] = useState(startEditing)
+  const [editing, setEditing] = useState(startEditing && isAdmin)
   // Admin-only, the same class of act as writing to the template catalogue
   // itself: a template is offered to the whole fleet, so turning one object
   // into one is not something a `view` grant gets to decide.

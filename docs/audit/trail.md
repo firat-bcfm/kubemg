@@ -12,6 +12,7 @@ The audit trail records every call kubemg proxies to a cluster, plus kubemg's ow
 - CLI sign-in events: `cli-login` (an approved `kubemg login`, with the machine and source address in the path query) and `cli-session-revoke`. See [The kubemg command line](../access/cli.md#in-the-audit-trail).
 - Read-only mode: `read-only-on` and `read-only-off`, with the clusters and the end in the path query. See [Read-only access](../access/read-only.md#in-the-audit-trail).
 - Every call an AI assistant makes: `assistant-tool`. See [Calls an assistant made](#calls-an-assistant-made).
+- Every question put to the model through **Investigate**: `ai-investigate`. See [Calls an assistant made](#calls-an-assistant-made).
 - Agent tunnels coming up and going down (`agent-connected`, `agent-disconnected`, under the user `kubemg:agent`). A disconnect carries how long the tunnel was up, and is recorded as `200` when the agent left on its own, `401` when its token was rotated and `500` with the cause when the connection was lost. If kubemg itself stops, the disconnects are not recorded: the trail shows the agents connecting again after it starts.
 - Agent credential events: an administrator rotating a registration token (`agent-token-rotate`), and a new connection taking over a cluster's tunnel (`agent-displaced`, under the user `kubemg:agent`, with both agents' versions, connection times and addresses in the path query). See [The agent](../clusters/agent.md#when-a-connection-displaces-the-agent).
 
@@ -81,7 +82,9 @@ An AI assistant reads as the person who connected it, so its records carry that 
 - **`via`** is set on every record the assistant caused. The trail marks those rows beside the name, and the client filter (**Any client**) keeps only them. The field is in the log, the CSV export and a forwarded record under the same name.
 - **`assistant-tool`** is one record per call the assistant made: the tool and its arguments in the path query, the cluster, namespace and object it was about, and how it ended. A read that had to go to the cluster also leaves its usual record beneath it. A repeated read is answered from a short-lived cache and leaves only the `assistant-tool` record, so that verb is the complete list of what an assistant was shown.
 
-A refused call leaves both records, so a count of refusals counts it twice. Assistants are turned off with [`mcp_enabled`](../reference/settings.md#mcp_enabled).
+[Investigate](../observability/investigate.md) adds a third: **`ai-investigate`**, one record per question, with the object it was about, and in the path query the model, its host, the tokens used, the number of rounds and the outcome (`answered`, `refused`, `cut_short`, `stopped` or `failed`). Neither the question nor the answer is recorded.
+
+A refused call leaves both records, so a count of refusals counts it twice. Assistants that connect from outside are turned off with [`mcp_enabled`](../reference/settings.md#mcp_enabled), Investigate by [disconnecting the model](../observability/ai-model.md#disconnecting).
 
 ## Taking the trail out of the console
 
@@ -146,7 +149,7 @@ On a busy fleet most rows are `list`/`get` that nobody reads. Selective audit na
 Suppressible verbs: `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`, `log`, `exec`, `attach`, `portforward`.
 
 - It applies only to the database table, never to the structured log or a forwarder.
-- **Never suppressed:** any refusal or error, any streaming call, and kubemg's own `replay`, `recording-get`, `recording-delete`, `jit-*`, `agent-connected`, `agent-disconnected`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `agent-displaced`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `read-only-on`, `read-only-off` and `assistant-tool`.
+- **Never suppressed:** any refusal or error, any streaming call, and kubemg's own `replay`, `recording-get`, `recording-delete`, `jit-*`, `agent-connected`, `agent-disconnected`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `agent-displaced`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `read-only-on`, `read-only-off`, `assistant-tool` and `ai-investigate`.
 - An agent on an unstable link writes two rows every time it reconnects, and no selection hides them.
 - A verb this build does not recognise is always recorded.
 - An empty selection means "record every verb again", not "record nothing".

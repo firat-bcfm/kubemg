@@ -3922,3 +3922,31 @@ export interface VulnRecommendation {
   docs_url: string
   catalogue: { repository: string; status: string; chart_version?: string } | null
 }
+
+/** `available` is false when no model is connected, which is when nothing about
+    it is drawn. */
+export interface InvestigateOffer {
+  available: boolean
+  host?: string
+  model?: string
+}
+
+export interface InvestigateRequest {
+  kind: string
+  namespace: string
+  name: string
+  question: string
+  earlier: Array<{ question: string; answer: string }>
+}
+
+/**
+ * One line of an answer as it is written. `note` says that the text since the
+ * last read was a remark on the way and not the answer.
+ */
+export type InvestigateEvent =
+  | { type: 'tool'; tool: string; title: string; kind?: string; namespace?: string; name?: string; error?: string }
+  | { type: 'text'; text: string }
+  | { type: 'note' }
+  | { type: 'wait' }
+  | { type: 'done'; outcome: 'answered' | 'refused' | 'cut_short'; text?: string }
+  | { type: 'error'; error: string }

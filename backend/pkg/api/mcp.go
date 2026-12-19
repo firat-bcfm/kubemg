@@ -195,6 +195,10 @@ func (s *server) recordTool(ctx context.Context, claims *auth.Claims, name strin
 		// A custom resource by its plural, as the read beneath it is recorded.
 		kind = kind[at+1:]
 	}
+	route := auth.MCPRoute
+	if bastion.ViaFrom(ctx) == bastion.ViaConsoleAssistant {
+		route = investigateRoute(result.Target.ClusterID)
+	}
 	event := bastion.Event{
 		At:        started.UTC(),
 		UserID:    claims.UserID,
@@ -202,7 +206,7 @@ func (s *server) recordTool(ctx context.Context, claims *auth.Claims, name strin
 		ClusterID: result.Target.ClusterID,
 		Verb:      verbAssistantTool,
 		Method:    http.MethodPost,
-		Path:      auth.MCPRoute + "?" + query.Encode(),
+		Path:      route + "?" + query.Encode(),
 		// Held to the widths of the columns: one record too wide for its row
 		// fails the batch it is written in, and takes other people's with it.
 		Namespace: clientField(result.Target.Namespace, 190),

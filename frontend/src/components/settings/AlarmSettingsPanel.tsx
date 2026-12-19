@@ -1059,6 +1059,7 @@ const AUDIT_VERBS = [
   'read-only-on',
   'read-only-off',
   'assistant-tool',
+  'ai-investigate',
   'password-expire',
   'risk-accept',
   'risk-withdraw',
