@@ -330,6 +330,11 @@ type patchClusterRequest struct {
 // only ever drawn — and those had no edit path at all, which meant an operator
 // who mistyped an environment at registration had to delete the cluster and its
 // grants to correct a coloured dot.
+//
+// The environment does one more thing than be drawn: it is what read-only mode
+// covers. Taking a cluster out of production while your own mode covers it is
+// ending the mode there, so it waits until the mode has been ended the one way
+// there is.
 func (s *server) patchCluster(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || id == 0 {
@@ -367,6 +372,19 @@ func (s *server) patchCluster(c *gin.Context) {
 	}
 	if req.Description != nil {
 		labels.Description = strings.TrimSpace(*req.Description)
+	}
+
+	caller, ok := s.currentUser(c)
+	if !ok {
+		return
+	}
+	relabelled := *cluster
+	relabelled.Environment = labels.Environment
+	if mode, now := caller.ReadOnly(), time.Now(); mode.Covers(cluster, now) && !mode.Covers(&relabelled, now) {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "your read-only mode covers this cluster because it is production - end the mode before changing that",
+		})
+		return
 	}
 
 	if err := s.store.UpdateClusterLabels(ctx, cluster.ID, labels); err != nil {

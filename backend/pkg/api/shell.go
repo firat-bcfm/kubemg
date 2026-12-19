@@ -346,7 +346,7 @@ func (s *server) startShell(c *gin.Context) {
 		return
 	}
 	if status.Ready {
-		if err := s.seedShellCredential(c, user, cluster, grant, k8sRole, config, status); err != nil {
+		if err := s.seedShellCredential(c, user, cluster, grant, config, status); err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 			return
 		}
@@ -680,7 +680,6 @@ func (s *server) seedShellCredential(
 	holder *db.User,
 	cluster *db.Cluster,
 	grant db.UserClusterAccess,
-	k8sRole string,
 	config shellConfig,
 	status shell.Status,
 ) error {
@@ -697,7 +696,7 @@ func (s *server) seedShellCredential(
 	}
 
 	token, tokenID, expiresAt, err := s.jwt.GenerateProxyToken(
-		holder.ID, holder.Username, holder.Role, cluster.ID, config.MaxLifetime,
+		holder.ID, holder.Username, holder.Role, cluster.ID, config.MaxLifetime, false,
 	)
 	if err != nil {
 		return errors.New("could not issue the shell's access token")
@@ -743,7 +742,7 @@ func (s *server) seedShellCredential(
 	// on its next call, which is the point: the terminal is still there, and it
 	// can no longer reach the cluster.
 	issuance := newIssuance(holder, holder, cluster, tokenID, db.ModeAgent,
-		shellKubeNamespace(grant), k8sRole, "", expiresAt)
+		shellKubeNamespace(grant), grant.HeldRole(), "", expiresAt)
 	issuance.Purpose = db.KubeconfigPurposeShell
 	s.recordKubeconfigIssuance(c, issuance, holder, holder, cluster)
 

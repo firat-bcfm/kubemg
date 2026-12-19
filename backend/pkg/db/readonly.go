@@ -110,6 +110,14 @@ func (a UserClusterAccess) HeldRole() string {
 	return a.K8sRole
 }
 
+// ReadOnlyRole is the weaker of a role and view.
+func ReadOnlyRole(role string) string {
+	if k8sRoleRank(role) > k8sRoleRank(K8sRoleView) {
+		return K8sRoleView
+	}
+	return role
+}
+
 // EffectiveGrant is what a person may do on a cluster right now. The proxy and
 // the API both ask here, so the console and kubectl cannot disagree.
 //
@@ -147,9 +155,7 @@ func EffectiveGrant(
 		grant.ReadOnly = &limit
 		return grant, true
 	}
-	if k8sRoleRank(grant.K8sRole) > k8sRoleRank(K8sRoleView) {
-		grant.K8sRole = K8sRoleView
-	}
+	grant.K8sRole = ReadOnlyRole(grant.K8sRole)
 	limit.TeamsWithheld = true
 	grant.ReadOnly = &limit
 	return grant, true

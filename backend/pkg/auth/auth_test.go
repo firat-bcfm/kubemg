@@ -429,7 +429,7 @@ func TestSessionGateSeesOnlySessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, _, _, err := m.GenerateProxyToken(3, "devops", "user", 7, time.Hour)
+	proxy, _, _, err := m.GenerateProxyToken(3, "devops", "user", 7, time.Hour, false)
 	if err != nil {
 		t.Fatal(err)
 	}

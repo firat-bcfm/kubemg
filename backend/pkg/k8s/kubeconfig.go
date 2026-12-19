@@ -18,11 +18,21 @@ type KubeconfigInput struct {
 	Username    string
 	Token       string
 	Namespace   string
+	// ReadOnly names the context so that a read-only file and a full one for the
+	// same cluster can be told apart, and merged without one replacing the other.
+	ReadOnly bool
 }
+
+// ReadOnlySuffix ends the context and file name of a read-only kubeconfig.
+const ReadOnlySuffix = "-readonly"
 
 // ContextName is the context (and user) name used inside generated kubeconfigs.
 func (in KubeconfigInput) ContextName() string {
-	return fmt.Sprintf("%s@%s", in.Username, in.ClusterName)
+	name := fmt.Sprintf("%s@%s", in.Username, in.ClusterName)
+	if in.ReadOnly {
+		name += ReadOnlySuffix
+	}
+	return name
 }
 
 // BuildKubeconfig renders a ready-to-use kubeconfig for one cluster.

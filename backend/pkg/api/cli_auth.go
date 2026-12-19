@@ -630,11 +630,17 @@ type cliCredentialRequest struct {
 	// register row like any download and is refused under cli_only.
 	Static     bool  `json:"static"`
 	TTLSeconds int64 `json:"ttl_seconds"`
+	// ReadOnly asks for a token that only reads.
+	ReadOnly bool `json:"read_only"`
 }
 
 type cliCredentialResponse struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// ReadOnly confirms that what was asked for is what was minted. A server that
+	// does not know the request ignores it, and a CLI that asked refuses any
+	// answer without this.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // cliCredential mints one kubectl credential for one cluster: the exec plugin's
@@ -657,7 +663,7 @@ func (s *server) cliCredential(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster"})
 		return
 	}
-	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster)
+	grant, _, ok := s.authorizeCluster(c, user, cluster)
 	if !ok {
 		return
 	}
@@ -687,7 +693,7 @@ func (s *server) cliCredential(c *gin.Context) {
 				"ttl_seconds must be between %d and %d", int64(k8s.MinTTL.Seconds()), int64(maxTTL.Seconds()))})
 			return
 		}
-		s.agentKubeconfig(c, user, cluster, namespace, k8sRole, ttl)
+		s.agentKubeconfig(c, user, cluster, grant, namespace, ttl, req.ReadOnly)
 		return
 	}
 
@@ -696,13 +702,13 @@ func (s *server) cliCredential(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "this CLI session has expired; run kubemg login"})
 		return
 	}
-	token, expiresAt, err := s.jwt.GenerateProxyTokenWithID(user.ID, user.Username, user.Role, cluster.ID, ttl, session.ID)
+	token, expiresAt, err := s.jwt.GenerateProxyTokenWithID(user.ID, user.Username, user.Role, cluster.ID, ttl, session.ID, req.ReadOnly)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not issue an access token"})
 		return
 	}
 	s.touchCLISession(ctx, session)
-	c.JSON(http.StatusOK, cliCredentialResponse{Token: token, ExpiresAt: expiresAt})
+	c.JSON(http.StatusOK, cliCredentialResponse{Token: token, ExpiresAt: expiresAt, ReadOnly: req.ReadOnly})
 }
 
 // cliOnlyRefusal is what an agent-mode download says under cli_only.

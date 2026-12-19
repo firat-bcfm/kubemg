@@ -29,6 +29,11 @@ type fakeServer struct {
 	clusterServer string
 	staticUser    string
 	verifyURL     string
+	// old plays a server from before read-only credentials: it ignores the
+	// request and has no route for the mode.
+	old bool
+	// modeRequests is what the read-only route was asked for.
+	modeRequests []map[string]any
 	// noCAData plays a server that names no CA of its own for its clusters.
 	noCAData bool
 }
@@ -85,17 +90,33 @@ func newFakeServer(t *testing.T) *fakeServer {
 	mux.HandleFunc("POST /api/v1/auth/cli/credential", authed(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		readOnly := body["read_only"] == true && !f.old
 		if body["static"] == true {
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"context": "dana@edge-us", "expires_at": time.Now().Add(8 * time.Hour),
+				"read_only": readOnly,
+				"context":   "dana@edge-us", "expires_at": time.Now().Add(8 * time.Hour),
 				"kubeconfig": "apiVersion: v1\nkind: Config\nclusters:\n- name: edge-us\n  cluster: {server: x}\nusers:\n- name: dana@edge-us\n  user: " + f.staticUser + "\ncontexts:\n- name: dana@edge-us\n  context: {cluster: edge-us, user: dana@edge-us}\n",
 			})
 			return
 		}
 		n := f.minted.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"token": "access-" + string(rune('0'+n)), "expires_at": time.Now().Add(f.ttl),
+			"token": "access-" + string(rune('0'+n)), "expires_at": time.Now().Add(f.ttl), "read_only": readOnly,
 		})
+	}))
+	mux.HandleFunc("POST /api/v1/auth/cli/read-only", authed(func(w http.ResponseWriter, r *http.Request) {
+		if f.old {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.modeRequests = append(f.modeRequests, body)
+		mode := map[string]any{"scope": body["scope"]}
+		if hours, ok := body["hours"].(float64); ok {
+			mode["until"] = time.Now().Add(time.Duration(hours) * time.Hour)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"read_only": mode, "open_sessions": 2})
 	}))
 	mux.HandleFunc("POST /api/v1/auth/cli/logout", authed(func(w http.ResponseWriter, r *http.Request) {
 		f.loggedIn.Store(false)
@@ -254,7 +275,7 @@ func TestTheExecPluginCachesAndRenews(t *testing.T) {
 	}
 
 	// Within a minute of expiry it is renewed rather than handed out.
-	h.app.store.SaveCredential(srv.URL, 7, store.Credential{Token: "access-1", ExpiresAt: time.Now().Add(30 * time.Second)})
+	h.app.store.SaveCredential(srv.URL, 7, false, store.Credential{Token: "access-1", ExpiresAt: time.Now().Add(30 * time.Second)})
 	h.run("credential", "--server", srv.URL, "--cluster-id", "7")
 	if srv.minted.Load() != 2 || !strings.Contains(h.stdout.String(), "access-2") {
 		t.Fatalf("not renewed: minted %d, %s", srv.minted.Load(), h.stdout)
@@ -267,7 +288,7 @@ func TestAnEndedSessionSaysToSignInAgain(t *testing.T) {
 	h.run("login", "--server", srv.URL, "--no-browser", "--ca-file", caFile(t, srv))
 	h.run("credential", "--server", srv.URL, "--cluster-id", "7")
 	srv.revoked.Store(true)
-	h.app.store.SaveCredential(srv.URL, 7, store.Credential{Token: "access-1", ExpiresAt: time.Now().Add(10 * time.Second)})
+	h.app.store.SaveCredential(srv.URL, 7, false, store.Credential{Token: "access-1", ExpiresAt: time.Now().Add(10 * time.Second)})
 
 	code := h.run("credential", "--server", srv.URL, "--cluster-id", "7")
 	if code != 1 || h.stdout.Len() != 0 {
@@ -276,7 +297,7 @@ func TestAnEndedSessionSaysToSignInAgain(t *testing.T) {
 	if !strings.Contains(h.stderr.String(), "kubemg login --server "+srv.URL) {
 		t.Fatalf("stderr %s", h.stderr)
 	}
-	if _, ok := h.app.store.LoadCredential(srv.URL, 7); ok {
+	if _, ok := h.app.store.LoadCredential(srv.URL, 7, false); ok {
 		t.Fatal("a refused credential stayed cached")
 	}
 }
@@ -334,7 +355,7 @@ func TestLogoutForgetsEverythingLocally(t *testing.T) {
 	if _, err := h.app.store.LoadSession(srv.URL); err != store.ErrNoSession {
 		t.Fatalf("session left: %v", err)
 	}
-	if _, ok := h.app.store.LoadCredential(srv.URL, 7); ok {
+	if _, ok := h.app.store.LoadCredential(srv.URL, 7, false); ok {
 		t.Fatal("a credential outlived the logout")
 	}
 	if code := h.run("clusters"); code != 2 {

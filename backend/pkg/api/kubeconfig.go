@@ -25,6 +25,8 @@ import (
 type generateKubeconfigRequest struct {
 	TTLSeconds int64  `json:"ttl_seconds"`
 	Namespace  string `json:"namespace"`
+	// ReadOnly asks for a credential that only reads, whatever the caller may do.
+	ReadOnly bool `json:"read_only"`
 }
 
 type generateKubeconfigResponse struct {
@@ -46,6 +48,8 @@ type generateKubeconfigResponse struct {
 	// Server is what kubectl will dial: the cluster's API server in direct
 	// mode, KubeMG's own proxy in agent mode.
 	Server string `json:"server"`
+	// ReadOnly is set when the token itself only reads.
+	ReadOnly bool `json:"read_only,omitempty"`
 	// Warning flags a kubeconfig that is rendered but will not work as-is.
 	Warning string `json:"warning,omitempty"`
 }
@@ -76,6 +80,14 @@ func (s *server) generateKubeconfig(c *gin.Context) {
 	}
 	if req.Namespace == "" {
 		req.Namespace = c.Query("namespace")
+	}
+	if raw := c.Query("read_only"); raw != "" {
+		parsed, parseErr := strconv.ParseBool(raw)
+		if parseErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "read_only must be true or false"})
+			return
+		}
+		req.ReadOnly = req.ReadOnly || parsed
 	}
 
 	ctx := c.Request.Context()
@@ -115,7 +127,13 @@ func (s *server) generateKubeconfig(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": cliOnlyRefusal})
 			return
 		}
-		s.agentKubeconfig(c, user, cluster, namespace, k8sRole, ttl)
+		s.agentKubeconfig(c, user, cluster, grant, namespace, ttl, req.ReadOnly)
+		return
+	}
+	if req.ReadOnly {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "a kubeconfig for a direct-mode cluster is a token the cluster mints, so it cannot be limited to reading",
+		})
 		return
 	}
 	// What the cluster mints here never passes the gateway again, so nothing
@@ -312,8 +330,10 @@ func (s *server) agentKubeconfig(
 	c *gin.Context,
 	user *db.User,
 	cluster *db.Cluster,
-	namespace, k8sRole string,
+	grant db.UserClusterAccess,
+	namespace string,
 	ttl time.Duration,
+	readOnly bool,
 ) {
 	if s.proxy == nil {
 		c.JSON(http.StatusFailedDependency, gin.H{
@@ -331,7 +351,7 @@ func (s *server) agentKubeconfig(
 	}
 
 	token, tokenID, expiresAt, err := s.jwt.GenerateProxyToken(
-		user.ID, user.Username, user.Role, cluster.ID, ttl,
+		user.ID, user.Username, user.Role, cluster.ID, ttl, readOnly,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not issue an access token"})
@@ -345,6 +365,7 @@ func (s *server) agentKubeconfig(
 		Username:    user.Username,
 		Token:       token,
 		Namespace:   namespace,
+		ReadOnly:    readOnly,
 		// In agent mode the "cluster" kubectl dials is KubeMG, so the CA it has
 		// to trust is KubeMG's own — not the target cluster's. Without this a
 		// self-signed or internal-PKI bastion hands out kubeconfigs that fail
@@ -362,9 +383,13 @@ func (s *server) agentKubeconfig(
 	// The register row. tokenID is the `jti` in the credential above, which is
 	// what makes revoking it something the token cannot argue with: the gateway
 	// matches that id against a published set on every call.
-	s.recordKubeconfigIssuance(c, newIssuance(
-		user, user, cluster, tokenID, db.ModeAgent, namespace, k8sRole, "", expiresAt,
-	), user, user, cluster)
+	k8sRole, suffix := grant.HeldRole(), ""
+	if readOnly {
+		k8sRole, suffix = db.ReadOnlyRole(k8sRole), k8s.ReadOnlySuffix
+	}
+	issuance := newIssuance(user, user, cluster, tokenID, db.ModeAgent, namespace, k8sRole, "", expiresAt)
+	issuance.ReadOnly = readOnly
+	s.recordKubeconfigIssuance(c, issuance, user, user, cluster)
 
 	c.JSON(http.StatusOK, generateKubeconfigResponse{
 		Cluster:        cluster.Name,
@@ -372,10 +397,11 @@ func (s *server) agentKubeconfig(
 		Namespace:      namespace,
 		TTLSeconds:     int64(ttl.Seconds()),
 		ExpiresAt:      expiresAt,
-		Filename:       fmt.Sprintf("%s-%s.kubeconfig", cluster.Name, user.Username),
+		Filename:       fmt.Sprintf("%s-%s%s.kubeconfig", cluster.Name, user.Username, suffix),
 		Kubeconfig:     string(kubeconfig),
 		K8sRole:        k8sRole,
 		ConnectionMode: db.ModeAgent,
+		ReadOnly:       readOnly,
 		Server:         server,
 		Warning:        insecureProxyWarning(server),
 	})

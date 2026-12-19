@@ -353,3 +353,143 @@ func TestTurningReadOnlyModeOnCountsWhatStaysOpen(t *testing.T) {
 		}
 	}
 }
+
+// Asked for from either side, a read-only credential says so in the token, the
+// names, the register and the answer, and the gateway holds it to that with the
+// account's own mode off.
+func TestAReadOnlyCredentialIsMarkedEverywhere(t *testing.T) {
+	auditor := &recordingAuditor{}
+	env := newTestEnvWith(t, func(o *Options) { o.Auditor = auditor })
+	admin := env.store.addUser("root", "pw", db.RoleAdmin)
+	prod := env.store.addCluster("prod-eu", db.EnvProd)
+	prod.ConnectionMode = db.ModeAgent
+	refresh := signInCLI(t, env, admin).RefreshToken
+	generatePath := "/api/v1/clusters/" + itoa(prod.ID) + "/kubeconfig/generate"
+
+	write := func(token string) *httptest.ResponseRecorder {
+		return env.do(t, http.MethodDelete, "/api/v1/clusters/"+itoa(prod.ID)+"/proxy/api/v1/namespaces/a/pods/b", token, nil)
+	}
+	tokenIn := func(kubeconfig string) string {
+		_, rest, _ := strings.Cut(kubeconfig, "token: ")
+		token, _, _ := strings.Cut(rest, "\n")
+		return token
+	}
+	check := func(name, token string, readOnly bool) {
+		t.Helper()
+		claims, err := env.jwt.Parse(token)
+		if err != nil || claims.ReadOnly != readOnly {
+			t.Errorf("%s: claims %+v (%v), want ro %v", name, claims, err, readOnly)
+		}
+		// No agent is attached, so what is let through stops at the tunnel.
+		rec := write(token)
+		if refused := strings.Contains(rec.Body.String(), "This credential is read-only"); refused != readOnly {
+			t.Errorf("%s: a write answered %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+
+	for _, readOnly := range []bool{false, true} {
+		file := decode[generateKubeconfigResponse](t, env.do(t, http.MethodPost, generatePath, env.tokenFor(t, admin),
+			map[string]any{"read_only": readOnly}))
+		static := decode[generateKubeconfigResponse](t, cliCredential(t, env, refresh,
+			map[string]any{"cluster_id": prod.ID, "static": true, "read_only": readOnly}))
+		wantContext, wantFile, wantRole := "root@prod-eu", "prod-eu-root.kubeconfig", db.K8sRoleClusterAdmin
+		if readOnly {
+			wantContext, wantFile, wantRole = "root@prod-eu-readonly", "prod-eu-root-readonly.kubeconfig", db.K8sRoleView
+		}
+		for name, got := range map[string]generateKubeconfigResponse{"console": file, "cli static": static} {
+			if got.Context != wantContext || got.Filename != wantFile || got.K8sRole != wantRole || got.ReadOnly != readOnly ||
+				!strings.Contains(got.Kubeconfig, "current-context: "+wantContext) {
+				t.Errorf("%s, read-only %v: %+v", name, readOnly, got)
+			}
+			check(name, tokenIn(got.Kubeconfig), readOnly)
+		}
+		minted := decode[cliCredentialResponse](t, cliCredential(t, env, refresh,
+			map[string]any{"cluster_id": prod.ID, "read_only": readOnly}))
+		if minted.ReadOnly != readOnly {
+			t.Errorf("the CLI was told read_only %v, asked %v", minted.ReadOnly, readOnly)
+		}
+		check("cli", minted.Token, readOnly)
+	}
+
+	type register struct {
+		Kubeconfigs []kubeconfigResponse `json:"kubeconfigs"`
+	}
+	rows := decode[register](t, env.do(t, http.MethodGet, "/api/v1/kubeconfigs", env.tokenFor(t, admin), nil)).Kubeconfigs
+	marked := 0
+	for _, row := range rows {
+		if row.ReadOnly != (row.K8sRole == db.K8sRoleView) {
+			t.Errorf("register row %+v", row)
+		}
+		if row.ReadOnly {
+			marked++
+		}
+	}
+	if len(rows) != 4 || marked != 2 {
+		t.Errorf("%d rows with %d read-only, want 4 with 2", len(rows), marked)
+	}
+	recorded := 0
+	for _, event := range auditor.all() {
+		if event.Verb == verbKubeconfigIssue && strings.HasSuffix(event.Path, "?read_only=true") {
+			recorded++
+		}
+	}
+	if recorded != 2 {
+		t.Errorf("%d issue records say read-only, want 2", recorded)
+	}
+}
+
+// Issued while the mode is on, a full file is a full file again when it ends,
+// so that is the role the register keeps.
+func TestTheRegisterKeepsTheHeldRoleUnderTheMode(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.store.addUser("root", "pw", db.RoleAdmin)
+	prod := env.store.addCluster("prod-eu", db.EnvProd)
+	prod.ConnectionMode = db.ModeAgent
+	admin.ReadOnlyScope = db.ReadOnlyScopeAll
+	rec := env.do(t, http.MethodPost, "/api/v1/clusters/"+itoa(prod.ID)+"/kubeconfig/generate", env.tokenFor(t, admin), map[string]any{})
+	if rec.Code != http.StatusOK || env.store.issuances[0].K8sRole != db.K8sRoleClusterAdmin || env.store.issuances[0].ReadOnly {
+		t.Fatalf("%d, row %+v", rec.Code, env.store.issuances)
+	}
+}
+
+func TestADirectModeKubeconfigCannotBeReadOnly(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.store.addUser("root", "pw", db.RoleAdmin)
+	cluster := env.store.addCluster("legacy", db.EnvDev)
+	cluster.ConnectionMode = db.ModeDirect
+	path := "/api/v1/clusters/" + itoa(cluster.ID) + "/kubeconfig/generate"
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"body":  env.do(t, http.MethodPost, path, env.tokenFor(t, admin), map[string]any{"read_only": true}),
+		"query": env.do(t, http.MethodPost, path+"?read_only=true", env.tokenFor(t, admin), nil),
+	} {
+		if rec.Code != http.StatusConflict {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if len(env.store.issuances) != 0 {
+		t.Error("a refused request was registered")
+	}
+}
+
+// Relabelling a production cluster would lift the mode from it without the
+// second factor that ending the mode asks for.
+func TestRelabellingACoveredClusterDoesNotLiftTheMode(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.store.addUser("root", "pw", db.RoleAdmin)
+	prod := env.store.addCluster("prod-eu", db.EnvProd)
+	path, token := "/api/v1/clusters/"+itoa(prod.ID), env.tokenFor(t, admin)
+	patch := func(body map[string]any) int { return env.do(t, http.MethodPatch, path, token, body).Code }
+
+	admin.ReadOnlyScope = db.ReadOnlyScopeProduction
+	if got := patch(map[string]any{"environment": db.EnvDev}); got != http.StatusConflict || env.store.clusters[prod.ID].Environment != db.EnvProd {
+		t.Fatalf("relabelled under the mode: %d", got)
+	}
+	if got := patch(map[string]any{"description": "the EU one"}); got != http.StatusOK {
+		t.Fatalf("a label the mode does not read: %d", got)
+	}
+	// Under "all" the environment decides nothing.
+	admin.ReadOnlyScope = db.ReadOnlyScopeAll
+	if got := patch(map[string]any{"environment": db.EnvDev}); got != http.StatusOK {
+		t.Fatalf("relabelled under a mode that covers every cluster: %d", got)
+	}
+}

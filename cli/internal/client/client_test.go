@@ -81,7 +81,7 @@ func TestAnEndedSessionIsNamedAsSuch(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c, _ := New(srv.URL, certPEM(srv))
-	_, err := c.Credential(context.Background(), "kmgr_x", 7)
+	_, err := c.Credential(context.Background(), "kmgr_x", 7, false)
 	if !errors.Is(err, ErrSessionEnded) {
 		t.Fatalf("got %v", err)
 	}

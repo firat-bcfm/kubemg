@@ -88,8 +88,14 @@ func (s Store) sessionPath(server string) string {
 	return filepath.Join(s.ConfigDir, "sessions", Key(server)+".json")
 }
 
-func (s Store) credentialPath(server string, clusterID uint) string {
-	return filepath.Join(s.CacheDir, "credentials", Key(server)+"-"+strconv.FormatUint(uint64(clusterID), 10)+".json")
+// credentialPath keeps a read-only token and a full one apart: served from one
+// file, whichever was cached first would answer for both.
+func (s Store) credentialPath(server string, clusterID uint, readOnly bool) string {
+	name := Key(server) + "-" + strconv.FormatUint(uint64(clusterID), 10)
+	if readOnly {
+		name += "-readonly"
+	}
+	return filepath.Join(s.CacheDir, "credentials", name+".json")
 }
 
 // SaveSession writes a session, replacing any for the same server.
@@ -147,23 +153,23 @@ func (s Store) ForgetSession(server string) error {
 // SaveCredential caches a credential. Two kubectl processes may write the same
 // file at once; each writes whole through a rename, so the worst case is one
 // mint wasted, never a torn file.
-func (s Store) SaveCredential(server string, clusterID uint, credential Credential) error {
-	return writeJSON(s.credentialPath(server, clusterID), credential)
+func (s Store) SaveCredential(server string, clusterID uint, readOnly bool, credential Credential) error {
+	return writeJSON(s.credentialPath(server, clusterID, readOnly), credential)
 }
 
 // LoadCredential reads a cached credential. A missing or unreadable cache is
 // simply a miss.
-func (s Store) LoadCredential(server string, clusterID uint) (Credential, bool) {
+func (s Store) LoadCredential(server string, clusterID uint, readOnly bool) (Credential, bool) {
 	var credential Credential
-	if err := readJSON(s.credentialPath(server, clusterID), &credential); err != nil || credential.Token == "" {
+	if err := readJSON(s.credentialPath(server, clusterID, readOnly), &credential); err != nil || credential.Token == "" {
 		return Credential{}, false
 	}
 	return credential, true
 }
 
 // ForgetCredential drops one cached credential, after the server refused it.
-func (s Store) ForgetCredential(server string, clusterID uint) {
-	_ = os.Remove(s.credentialPath(server, clusterID))
+func (s Store) ForgetCredential(server string, clusterID uint, readOnly bool) {
+	_ = os.Remove(s.credentialPath(server, clusterID, readOnly))
 }
 
 func readJSON(path string, into any) error {

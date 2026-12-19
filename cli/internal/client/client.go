@@ -26,6 +26,14 @@ var ErrDenied = errors.New("the sign-in was denied in the browser")
 // ErrExpired is a sign-in that waited too long, or was already used.
 var ErrExpired = errors.New("the sign-in expired before it was approved")
 
+// ErrNotReadOnly is a server that was asked for a read-only credential and did
+// not say it gave one. A server older than the request ignores it and answers
+// with a full token, so the answer is refused rather than believed.
+var ErrNotReadOnly = errors.New("the server did not confirm a read-only credential, so it was not used - it may be older than this kubemg")
+
+// ErrNoReadOnlyMode is a server that has no read-only mode to turn on.
+var ErrNoReadOnlyMode = errors.New("the server did not turn read-only mode on - it may be older than this kubemg")
+
 // Client is one server.
 type Client struct {
 	Server string
@@ -237,14 +245,52 @@ func (c *Client) Clusters(ctx context.Context, refresh string) ([]Cluster, error
 type Credential struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+	ReadOnly  bool      `json:"read_only"`
 }
 
 // Credential mints a fifteen-minute token for one cluster.
-func (c *Client) Credential(ctx context.Context, refresh string, clusterID uint) (Credential, error) {
+func (c *Client) Credential(ctx context.Context, refresh string, clusterID uint, readOnly bool) (Credential, error) {
 	var credential Credential
 	err := c.do(ctx, http.MethodPost, "/api/v1/auth/cli/credential", refresh,
-		map[string]any{"cluster_id": clusterID}, &credential)
+		map[string]any{"cluster_id": clusterID, "read_only": readOnly}, &credential)
+	if err == nil && readOnly && !credential.ReadOnly {
+		return Credential{}, ErrNotReadOnly
+	}
 	return credential, sessionErr(err)
+}
+
+// ReadOnlyMode is the account's read-only mode as the server left it. No end
+// means until it is turned off.
+type ReadOnlyMode struct {
+	Until *time.Time `json:"until"`
+	Scope string     `json:"scope"`
+}
+
+// SetReadOnlyMode turns the mode on, or makes it last longer or cover more.
+// Zero hours asks for no end. There is no call here that ends it.
+func (c *Client) SetReadOnlyMode(ctx context.Context, refresh string, hours int, scope string) (ReadOnlyMode, int, error) {
+	var out struct {
+		ReadOnly     *ReadOnlyMode `json:"read_only"`
+		OpenSessions int           `json:"open_sessions"`
+	}
+	body := map[string]any{"scope": scope}
+	if hours == 0 {
+		body["until_turned_off"] = true
+	} else {
+		body["hours"] = hours
+	}
+	err := c.do(ctx, http.MethodPost, "/api/v1/auth/cli/read-only", refresh, body, &out)
+	var refusal *apiError
+	if errors.As(err, &refusal) && refusal.Status == http.StatusNotFound {
+		return ReadOnlyMode{}, 0, ErrNoReadOnlyMode
+	}
+	if err != nil {
+		return ReadOnlyMode{}, 0, sessionErr(err)
+	}
+	if out.ReadOnly == nil {
+		return ReadOnlyMode{}, 0, ErrNoReadOnlyMode
+	}
+	return *out.ReadOnly, out.OpenSessions, nil
 }
 
 // StaticKubeconfig is the console download, from the CLI: a whole kubeconfig
@@ -253,14 +299,19 @@ type StaticKubeconfig struct {
 	Kubeconfig string    `json:"kubeconfig"`
 	Context    string    `json:"context"`
 	ExpiresAt  time.Time `json:"expires_at"`
+	ReadOnly   bool      `json:"read_only"`
 }
 
 // Static asks for a static kubeconfig.
-func (c *Client) Static(ctx context.Context, refresh string, clusterID uint, namespace string, ttl time.Duration) (StaticKubeconfig, error) {
+func (c *Client) Static(ctx context.Context, refresh string, clusterID uint, namespace string, ttl time.Duration, readOnly bool) (StaticKubeconfig, error) {
 	var out StaticKubeconfig
 	err := c.do(ctx, http.MethodPost, "/api/v1/auth/cli/credential", refresh, map[string]any{
 		"cluster_id": clusterID, "namespace": namespace, "static": true, "ttl_seconds": int64(ttl.Seconds()),
+		"read_only": readOnly,
 	}, &out)
+	if err == nil && readOnly && !out.ReadOnly {
+		return StaticKubeconfig{}, ErrNotReadOnly
+	}
 	return out, sessionErr(err)
 }
 
