@@ -86,6 +86,9 @@ type runtimeSettings struct {
 	// KubeconfigIssuance is allowed or cli_only. Empty in the overrides means
 	// unset, which is allowed.
 	KubeconfigIssuance string `json:"kubeconfig_issuance"`
+	// MCPEnabled is whether assistants may connect through the MCP endpoint. In
+	// the overrides it is the effective value, as the other switches are.
+	MCPEnabled bool `json:"mcp_enabled"`
 	// PasswordMaxAgeDays is how long a local password lives before its owner
 	// must change it. Zero is off — the default, and the override's "unset".
 	PasswordMaxAgeDays int `json:"password_max_age_days"`
@@ -149,6 +152,7 @@ type updateSettingsRequest struct {
 	CLISessionMaxHours *int `json:"cli_session_max_hours"`
 	// KubeconfigIssuance accepts "" to clear back to allowed.
 	KubeconfigIssuance *string `json:"kubeconfig_issuance"`
+	MCPEnabled         *bool   `json:"mcp_enabled"`
 	// PasswordMaxAgeDays accepts 0 to turn the policy off.
 	PasswordMaxAgeDays *int `json:"password_max_age_days"`
 	// ProxyRateLimitPerSecond and ProxyRateLimitBurst accept 0 to clear back
@@ -239,6 +243,9 @@ func (s *server) settings(ctx context.Context) runtimeSettings {
 	if err != nil {
 		return out
 	}
+	// On unless stored otherwise, and only once the settings could be read: an
+	// administrator's "off" must not turn into "on" because the database blinked.
+	out.MCPEnabled = storedMCPEnabled(stored)
 	out.AuditVerbs, out.AuditVerbsSelected = storedAuditVerbs(stored)
 	if v := strings.TrimSpace(stored[db.SettingRecordExecSessions]); v != "" {
 		if enabled, err := strconv.ParseBool(v); err == nil {
@@ -505,6 +512,7 @@ func (s *server) getSettings(c *gin.Context) {
 		CLISessionMaxHours: storedBounded(stored, db.SettingCLISessionMaxHours,
 			minCLISessionHours, maxCLISessionHours),
 		KubeconfigIssuance: storedIssuance(stored),
+		MCPEnabled:         effective.MCPEnabled,
 		PasswordMaxAgeDays: storedBounded(stored, db.SettingPasswordMaxAgeDays,
 			minPasswordMaxAgeDays, maxPasswordMaxAgeDays),
 		ProxyRateLimitPerSecond: storedBounded(stored, db.SettingProxyRateLimitPerSecond,
@@ -539,6 +547,7 @@ func (s *server) getSettings(c *gin.Context) {
 			MFAEnforcement:          mfaEnforcementOff,
 			CLISessionMaxHours:      defaultCLISessionHours,
 			KubeconfigIssuance:      issuanceAllowed,
+			MCPEnabled:              true,
 			ProxyRateLimitPerSecond: bastion.DefaultRateLimitPerSecond,
 			ProxyRateLimitBurst:     bastion.DefaultRateLimitBurst,
 		},
@@ -739,6 +748,9 @@ func (s *server) updateSettings(c *gin.Context) {
 			return
 		}
 		values[db.SettingKubeconfigIssuance] = value
+	}
+	if req.MCPEnabled != nil {
+		values[db.SettingMCPEnabled] = strconv.FormatBool(*req.MCPEnabled)
 	}
 	if req.PasswordMaxAgeDays != nil {
 		days := *req.PasswordMaxAgeDays

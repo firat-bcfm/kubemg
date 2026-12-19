@@ -150,6 +150,9 @@ func (a *SlogAuditor) Record(ctx context.Context, event Event) {
 			slog.String("user_agent", source.UserAgent),
 		)
 	}
+	if via := ViaFrom(ctx); via != "" {
+		attrs = append(attrs, slog.String("via", via))
+	}
 	if event.Namespace != "" {
 		attrs = append(attrs, slog.String("namespace", event.Namespace))
 	}

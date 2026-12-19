@@ -89,6 +89,11 @@ const (
 	// out: the CLI's short-lived credentials are the only way kubectl reaches an
 	// agent-mode cluster.
 	SettingKubeconfigIssuance = "kubeconfig_issuance"
+
+	// SettingMCPEnabled is whether assistants may connect through the MCP
+	// endpoint: "true" (the default, unset) or "false". Anything else reads as
+	// off - a switch nobody can read is not permission.
+	SettingMCPEnabled = "mcp_enabled"
 	// SettingPasswordMaxAgeDays is how many days a local password lives before
 	// its owner must change it. Unset (the default) is no expiry. It governs only
 	// the passwords held here — a federated account's is its provider's.
@@ -176,6 +181,7 @@ var SettingKeys = []string{
 	SettingMFAEnforcement,
 	SettingCLISessionMaxHours,
 	SettingKubeconfigIssuance,
+	SettingMCPEnabled,
 	SettingPasswordMaxAgeDays,
 	SettingProxyRateLimitPerSecond,
 	SettingProxyRateLimitBurst,

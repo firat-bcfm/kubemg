@@ -16,7 +16,7 @@ Two credential shapes arrive at the same middleware (`RequireAuth`):
   resolved by a stored-hash lookup rather than a JWT parse.
 
 A third shape, the **`kubemg` CLI's refresh token** (`kmgr_`), is refused by
-`RequireAuth` by name and accepted only on `/auth/cli/{clusters,credential,read-only,logout}`,
+`RequireAuth` by name and accepted only on `/auth/cli/{clusters,credential,read-only,mcp,logout}`,
 which have a middleware of their own. The fifteen-minute token it mints is an
 ordinary `scope: "proxy"` JWT whose `jti` is the CLI session's id - so ending the
 session withdraws every token it minted through the same revocation snapshot a
@@ -26,6 +26,11 @@ A JWT with `scope: "proxy"` (what a generated kubeconfig carries) is confined
 to exactly one route - `/api/v1/clusters/:id/proxy/*path` for the cluster ID
 in its claims - and is refused with `403` anywhere else. See
 [How a request flows](request-flow.md).
+
+A JWT with `scope: "mcp"` is the same idea for an AI assistant: it opens
+`/api/v1/mcp` and nothing else. It is not bound to one cluster. That route takes
+it and a machine token; a session JWT and a kubeconfig's token are refused there
+with `403`. A scope this build does not know is refused everywhere.
 
 `?access_token=<ticket>` is accepted **only** on a `GET` WebSocket upgrade to
 the two terminal routes (`/clusters/:id/proxy/*path` for the in-browser
@@ -172,6 +177,7 @@ All unauthenticated by necessity - nobody has a session yet.
 | `GET /auth/cli/clusters` | CLI session | The account's clusters: `{id, name, environment, connection_mode, role, namespaces}`, and for agent mode the server-authored `server`, `context_name`, `ca_data`; direct mode carries a `note`. |
 | `POST /auth/cli/credential` | CLI session | Body `{cluster_id, namespace?, static?, ttl_seconds?, read_only?}`. Grant and namespace decided as `kubeconfig/generate` decides them (`403`); direct mode `409`. Answers `{token, expires_at}`: a proxy-scoped JWT whose `jti` is the session id, living `min(15m, session remaining)`. `read_only: true` mints one that only reads and is echoed in the answer; a client that asked must refuse an answer without it, since a server from before the field ignores it. `static: true` answers the `kubeconfig/generate` shape with a register row, refused `409` under `cli_only`. |
 | `POST /auth/cli/read-only` | CLI session | `POST /auth/me/read-only` from a terminal, same body and answer. There is no CLI route that ends the mode. |
+| `POST /auth/cli/mcp` | CLI session | Answers `{token, expires_at}`: a `scope: "mcp"` JWT whose `jti` is the session id, living `min(15m, session remaining)`. `403` while `mcp_enabled` is off. |
 | `POST /auth/cli/logout` | CLI session | Ends the session; `204`. |
 | `GET /cli-sessions` | Session | `{sessions, total}`, newest first; `?status=active`, `?user_id=` (narrows only - a non-admin always reads their own). |
 | `POST /cli-sessions/:id/revoke` | Session | Your own always, somebody else's as an admin; `404` otherwise. Republishes the revocation snapshot before answering, so every token the session minted is refused at its next call. Audited `cli-session-revoke`. |
@@ -397,7 +403,7 @@ curl -sk "https://localhost:8443/api/v1/clusters/3/resources/pods?namespace=paym
 | Method & path | Auth | Notes |
 | --- | --- | --- |
 | `GET /settings` | Admin | `{effective, overrides, defaults, warnings}` - three-tier resolution. |
-| `PUT /settings` | Admin | An empty string or `0` clears an override back to the default. `public_url`, `agent_namespace`, and the TTL/retention fields are each validated on the way in. `proxy_rate_limit_per_second` (1–10000) and `proxy_rate_limit_burst` (1–100000) are published to the gateway on save; `0` is the default, never off. |
+| `PUT /settings` | Admin | An empty string or `0` clears an override back to the default. `public_url`, `agent_namespace`, and the TTL/retention fields are each validated on the way in. `proxy_rate_limit_per_second` (1–10000) and `proxy_rate_limit_burst` (1–100000) are published to the gateway on save; `0` is the default, never off. `mcp_enabled` is a boolean. |
 | `GET /settings/deployment` | Admin | `{checks[], attention}` - deployment posture; see [Troubleshooting](../reference/troubleshooting.md). |
 | `GET /settings/smtp` | Admin | The mail relay: `{configured, host, port, security, username, has_password, from, updated_at}`. The password is never returned. |
 | `PUT /settings/smtp` | Admin | Body `{host, port, security (starttls\|tls\|none), username, password?, from}`. `password` absent keeps the stored one - only while `host` (case-insensitive) and `username` are unchanged, else `400` - `""` clears it; an empty `username` drops it. Validated, never dialled: `400` for a host with a scheme or port, a bad port or sender, or a login over `none` to anything but a loopback host. Password stored sealed. |
@@ -436,11 +442,21 @@ See [Runtime settings](../reference/settings.md) for what each field means.
 | `POST /jit/requests/:id/revoke` | Session | Handing an elevation back early needs no permission either. |
 | `POST /jit/webhooks/callback` | Unauthenticated | Requires a valid Slack signature, a signed non-expired action token, **and** an `approver_username` resolving to an active, non-requester admin - the token alone is not enough. |
 
+## Assistants
+
+| Method & path | Auth | Notes |
+| --- | --- | --- |
+| `POST /mcp` | `mcp` token or machine token | The [Model Context Protocol](https://modelcontextprotocol.io) over streamable HTTP, stateless: one JSON-RPC message in, one JSON answer out, no session id. Needs `Accept: application/json, text/event-stream`. `401` once the CLI session is revoked, checked before any tool runs; `403` while `mcp_enabled` is off. `GET` and `DELETE` are `405`. A tool that failed answers `200` with `isError: true` and the server's sentence. |
+
+The tools are reads of the other routes on this page, made as the caller; see
+[Assistant tools](backend.md#assistant-tools). A machine token reaches the one
+cluster it was issued for through every one of them.
+
 ## Audit and terminal sessions
 
 | Method & path | Auth | Notes |
 | --- | --- | --- |
-| `GET /audit` | Session, narrows | Filters `verb[], status, from/to, since/until,` or a fixed range preset. Non-admin forced to their own `user_id`; the query cannot widen it. Each row carries `name` (the object addressed; for a `create`, the name the cluster answered with, absent when it refused); `q` matches it too. `q` reads every row in its window, so it needs a start (`since`/`from`, or a range other than `all`); without one it is refused `400`. |
+| `GET /audit` | Session, narrows | Filters `verb[], status, resource, name, via, from/to, since/until,` or a fixed range preset. `resource` and `name` match exactly; a `via` that is not `mcp` or `console-assistant` is `400`. Non-admin forced to their own `user_id`; the query cannot widen it. Each row carries `name` (the object addressed; for a `create`, the name the cluster answered with, absent when it refused); `q` matches it too. `q` reads every row in its window, so it needs a start (`since`/`from`, or a range other than `all`); without one it is refused `400`. |
 | `GET /audit/summary` | Admin | 24-hour rollup: `{total, failed, streams, recorded, window_hours}`. `recorded` is whether the trail holds any record at all, so a quiet day reads apart from an empty install. |
 | `GET /audit/export` | Session, narrows | The same filter as `GET /audit`, as CSV. `limit`/`offset` ignored - paging is the page's, not the file's. Bounded at 5000 rows; past that the file says so and `X-Kubemg-Export-Truncated` carries the bound. Not itself audited. |
 | `GET /audit/recording-policy` | Session | `{enabled, input_recorded, encrypted, retention_days}` - disclosed to anyone, since anyone might be recorded. |

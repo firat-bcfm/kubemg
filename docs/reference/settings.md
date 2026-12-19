@@ -185,6 +185,27 @@ refusal or error, any streaming call (`exec`/`attach`/`portforward`/`log
 | Unusable stored value | Read as `allowed` |
 | Clear with | `""` |
 
+### `mcp_enabled`
+
+| | |
+|---|---|
+| Meaning | Whether AI assistants may connect to kubemg's MCP endpoint. In the console: **Settings → General → AI assistants** |
+| Default | On; no environment variable |
+| Unusable stored value | Read as off |
+| Takes effect | At once, for assistants already connected too |
+
+An assistant reads with the access of the person who connected it: their
+clusters, their role, their namespaces. Nothing it is offered changes anything,
+and every call it makes is in the [audit trail](../audit/trail.md#calls-an-assistant-made).
+
+!!! warning "What an assistant reads leaves kubemg"
+    Pod logs, manifests and events go to whatever model the assistant runs on.
+    A Secret's values are never among them, and kubemg removes what looks like a
+    credential from everything else: known token formats, private keys, values
+    under a name like `DB_PASSWORD`. That is **a best effort**. A password
+    written into a sentence, or under a name that does not say what it is, is
+    not recognised.
+
 ### `password_max_age_days`
 
 | | |

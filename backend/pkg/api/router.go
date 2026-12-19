@@ -963,7 +963,17 @@ func NewRouter(opts Options) *gin.Engine {
 		// Turning read-only mode on or widening it. There is no route here that
 		// ends it: an assistant holding the terminal would hold that too.
 		cli.POST("/read-only", s.cliSetReadOnly)
+		cli.POST("/mcp", s.cliMCPToken)
 		cli.POST("/logout", s.cliLogout)
+
+		// Where an assistant connects — see mcp.go. GET and DELETE are the halves
+		// of the protocol that need a session, and are answered 405 by the
+		// endpoint itself: a client that gets a 404 there takes the server for
+		// gone.
+		assistants := s.mcpEndpoint(router)
+		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+			router.Handle(method, auth.MCPRoute, requireAuth, assistants)
+		}
 
 		// The CLI sessions in the register, under the kubeconfig register's read
 		// rule: everyone reads their own, an administrator anybody's.
@@ -1774,6 +1784,12 @@ func trustProxies(router *gin.Engine, proxies []string, logger *slog.Logger) {
 // presented as fact is worse than one holding the load balancer's address.
 func requestSource() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// A read made in process for somebody already has their source on its
+		// context, and no address of its own to replace it with.
+		if auth.HasCaller(c.Request.Context()) {
+			c.Next()
+			return
+		}
 		source := bastion.RequestSource{
 			Addr:      c.ClientIP(),
 			UserAgent: c.Request.UserAgent(),

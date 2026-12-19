@@ -41,6 +41,8 @@ type AuditFilter struct {
 	// SucceededOnly keeps the calls the API server accepted: no error and a
 	// status below 400. A refused write changed nothing.
 	SucceededOnly bool
+	// Via keeps the calls made through one surface; see AuditEvent.Via.
+	Via string
 
 	Limit  int
 	Offset int
@@ -90,6 +92,9 @@ func auditQuery(query *gorm.DB, filter AuditFilter) *gorm.DB {
 	}
 	if filter.Name != "" {
 		query = query.Where("name = ?", filter.Name)
+	}
+	if filter.Via != "" {
+		query = query.Where("via = ?", filter.Via)
 	}
 	if filter.SucceededOnly {
 		query = query.Where("(error = '' OR error IS NULL) AND status > 0 AND status < ?", 400)

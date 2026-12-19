@@ -212,6 +212,7 @@ func toAuditRow(ctx context.Context, event Event) db.AuditEvent {
 		Diff:               string(event.Diff),
 		SourceAddr:         source.Addr,
 		UserAgent:          source.UserAgent,
+		Via:                ViaFrom(ctx),
 	}
 }
 

@@ -77,6 +77,9 @@ var Verbs = []string{
 //     ending that early. With the refusals in between they are the answer to
 //     "what could the assistant do in production, and from when", so neither
 //     end of the window may be missing.
+//   - assistant-tool: one call an assistant made as somebody. Its reads may be
+//     answered from memory, with no proxied row beneath them, so this row is the
+//     only account of what the assistant was shown.
 //   - jit-*: somebody being granted a stronger role than they hold, and for how
 //     long. These are the *fewest* rows in the table and the ones an auditor opens
 //     first — a suppressible privilege escalation record would make the whole
@@ -101,6 +104,7 @@ var alwaysRecorded = map[string]bool{
 	"mfa-recovery-used":  true,
 	"read-only-on":       true,
 	"read-only-off":      true,
+	"assistant-tool":     true,
 	"jit-request":        true,
 	"jit-approve":        true,
 	"jit-reject":         true,

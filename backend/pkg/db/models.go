@@ -530,6 +530,12 @@ type AuditEvent struct {
 	// state and reads as "not recorded" rather than as an unknown address.
 	SourceAddr string `gorm:"size:64" json:"source_addr,omitempty"`
 	UserAgent  string `gorm:"type:text" json:"user_agent,omitempty"`
+	// Via is what made the call on the person's behalf: "mcp" for an assistant
+	// connected through the MCP endpoint, "console-assistant" for the console's
+	// own. Empty is the person themselves, and every row written before this
+	// existed. Not indexed: it is read within one account's or one cluster's
+	// rows, or over a window, and each insert pays for every index here.
+	Via string `gorm:"size:32" json:"via,omitempty"`
 
 	// Diff is the field-level structural diff of a manifest write (an `update`
 	// row's before/after, from pkg/objdiff), stored as its own JSON encoding —

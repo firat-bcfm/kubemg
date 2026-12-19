@@ -823,6 +823,9 @@ func (f *fakeStore) ListAuditEvents(_ context.Context, filter db.AuditFilter) ([
 		if filter.Name != "" && event.Name != filter.Name {
 			continue
 		}
+		if filter.Via != "" && event.Via != filter.Via {
+			continue
+		}
 		if filter.SucceededOnly && (event.Error != "" || event.Status <= 0 || event.Status >= 400) {
 			continue
 		}
@@ -1529,6 +1532,8 @@ type recordingAuditor struct {
 	// that is exactly where the real auditors read it from, so a middleware that
 	// stopped stamping it would fail here rather than in production.
 	sources []bastion.RequestSource
+	// via is read off the context for the same reason.
+	via []string
 }
 
 func (a *recordingAuditor) Record(ctx context.Context, event bastion.Event) {
@@ -1536,6 +1541,13 @@ func (a *recordingAuditor) Record(ctx context.Context, event bastion.Event) {
 	defer a.mu.Unlock()
 	a.events = append(a.events, event)
 	a.sources = append(a.sources, bastion.SourceFrom(ctx))
+	a.via = append(a.via, bastion.ViaFrom(ctx))
+}
+
+func (a *recordingAuditor) allVia() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.via...)
 }
 
 func (a *recordingAuditor) allSources() []bastion.RequestSource {

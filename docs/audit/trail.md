@@ -11,6 +11,7 @@ The audit trail records every call kubemg proxies to a cluster, plus kubemg's ow
 - Accepted risk: `risk-accept` and `risk-withdraw`, for a vulnerability accepted on a workload or put back in the counts. The resource names the workload and the CVE, and `risk-accept` carries the reason in the error column. See [Vulnerability alerts](../clusters/vulnerability-alerts.md#accepting-a-risk).
 - CLI sign-in events: `cli-login` (an approved `kubemg login`, with the machine and source address in the path query) and `cli-session-revoke`. See [The kubemg command line](../access/cli.md#in-the-audit-trail).
 - Read-only mode: `read-only-on` and `read-only-off`, with the clusters and the end in the path query. See [Read-only access](../access/read-only.md#in-the-audit-trail).
+- Every call an AI assistant makes: `assistant-tool`. See [Calls an assistant made](#calls-an-assistant-made).
 - Agent tunnels coming up and going down (`agent-connected`, `agent-disconnected`, under the user `kubemg:agent`). A disconnect carries how long the tunnel was up, and is recorded as `200` when the agent left on its own, `401` when its token was rotated and `500` with the cause when the connection was lost. If kubemg itself stops, the disconnects are not recorded: the trail shows the agents connecting again after it starts.
 - Agent credential events: an administrator rotating a registration token (`agent-token-rotate`), and a new connection taking over a cluster's tunnel (`agent-displaced`, under the user `kubemg:agent`, with both agents' versions, connection times and addresses in the path query). See [The agent](../clusters/agent.md#when-a-connection-displaces-the-agent).
 
@@ -58,6 +59,7 @@ Not recorded:
 | `source_addr` / `user_agent` | Where the call came from. See [Where a call came from](#where-a-call-came-from) |
 | `error` | Set when the call never reached the API server |
 | `refused_by` | `kubemg` when kubemg refused the call itself instead of asking the cluster. See [Refusals kubemg makes itself](#refusals-kubemg-makes-itself) |
+| `via` | `mcp` or `console-assistant` when an assistant made the call in this person's name; absent when their own client did. See [Calls an assistant made](#calls-an-assistant-made) |
 | `diff` | Field-level diff of a manifest write. Only when [manifest diff recording](#manifest-diff-recording) is on |
 
 <figure markdown>
@@ -71,6 +73,15 @@ Not recorded:
 - `user_agent` is the client's own claim (`kubectl`, a browser, a CI runner), truncated to 256 characters. It is untrusted, but a credential used by something other than what it was issued to shows up here first.
 
 Both read "not recorded" in the console for calls with no caller (for example the JIT expirer closing a grant) and for rows written before these columns existed. Old rows cannot be backfilled.
+
+## Calls an assistant made
+
+An AI assistant reads as the person who connected it, so its records carry that person's name. Two things tell them apart from the person's own work:
+
+- **`via`** is set on every record the assistant caused. The trail marks those rows beside the name, and the client filter (**Any client**) keeps only them. The field is in the log, the CSV export and a forwarded record under the same name.
+- **`assistant-tool`** is one record per call the assistant made: the tool and its arguments in the path query, the cluster, namespace and object it was about, and how it ended. A read that had to go to the cluster also leaves its usual record beneath it. A repeated read is answered from a short-lived cache and leaves only the `assistant-tool` record, so that verb is the complete list of what an assistant was shown.
+
+A refused call leaves both records, so a count of refusals counts it twice. Assistants are turned off with [`mcp_enabled`](../reference/settings.md#mcp_enabled).
 
 ## Taking the trail out of the console
 
@@ -111,7 +122,8 @@ It is off by default because a manifest body can hold values as sensitive as a S
 | `cluster_id`, `user_id` | Exact match |
 | `verb` | One value, or a set (`?verb=create,delete` or repeated) |
 | `status` | One exact HTTP status code |
-| `namespace` | Exact match |
+| `namespace`, `resource`, `name` | Exact match. `resource` is the plural, such as `deployments` |
+| `via` | `mcp` or `console-assistant`. Anything else is refused |
 | `streaming` | `true` keeps only long-lived calls |
 | `failed` | `true` keeps only refusals and errors (a stream's opening `101` is not a failure) |
 | `since` / `until` **or** `from` / `to` | RFC 3339 timestamps. Both pairs are accepted, so saved links keep working |
@@ -134,7 +146,7 @@ On a busy fleet most rows are `list`/`get` that nobody reads. Selective audit na
 Suppressible verbs: `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`, `log`, `exec`, `attach`, `portforward`.
 
 - It applies only to the database table, never to the structured log or a forwarder.
-- **Never suppressed:** any refusal or error, any streaming call, and kubemg's own `replay`, `recording-get`, `recording-delete`, `jit-*`, `agent-connected`, `agent-disconnected`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `agent-displaced`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `read-only-on` and `read-only-off`.
+- **Never suppressed:** any refusal or error, any streaming call, and kubemg's own `replay`, `recording-get`, `recording-delete`, `jit-*`, `agent-connected`, `agent-disconnected`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `agent-displaced`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `read-only-on`, `read-only-off` and `assistant-tool`.
 - An agent on an unstable link writes two rows every time it reconnects, and no selection hides them.
 - A verb this build does not recognise is always recorded.
 - An empty selection means "record every verb again", not "record nothing".
