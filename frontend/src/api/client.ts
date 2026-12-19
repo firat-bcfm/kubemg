@@ -77,6 +77,9 @@ import type {
   PasswordChangeResult,
   AIModel,
   AIModelInput,
+  InvestigateEvent,
+  InvestigateOffer,
+  InvestigateRequest,
   SMTPRelay,
   SMTPRelayInput,
   ProfileUpdate,
@@ -580,6 +583,52 @@ export function isPlainHTTPRefusal(error: unknown): boolean {
     axios.isAxiosError(error) &&
     (error.response?.data as { code?: string } | undefined)?.code === 'plain_http'
   )
+}
+
+/** Whether there is a model to ask, and the host a question goes to. */
+export async function fetchInvestigateOffer(): Promise<InvestigateOffer> {
+  const { data } = await http.get<InvestigateOffer>('/investigate')
+  return data
+}
+
+/**
+ * Asks one question about one object and hands over each event as it arrives.
+ * It ends when the answer does; a stream that stops short of `done` throws.
+ */
+export async function streamInvestigation(
+  clusterId: number,
+  body: InvestigateRequest,
+  signal: AbortSignal,
+  onEvent: (event: InvestigateEvent) => void,
+): Promise<void> {
+  const origin = apiOrigin || window.location.origin
+  const response = await fetch(`${origin}/api/v1/clusters/${clusterId}/investigate`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${readToken() ?? ''}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    const refusal = (await response.json().catch(() => null)) as { error?: string } | null
+    throw new Error(refusal?.error || `The server answered ${response.status}.`)
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let partial = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    partial += decoder.decode(value, { stream: !done })
+    const lines = partial.split('\n')
+    partial = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line) continue
+      const event = JSON.parse(line) as InvestigateEvent
+      if (event.type === 'error') throw new Error(event.error || 'The question failed.')
+      onEvent(event)
+      if (event.type === 'done') return
+    }
+    if (done) throw new Error('The connection closed before the answer was finished.')
+  }
 }
 
 export async function fetchMe(): Promise<User> {

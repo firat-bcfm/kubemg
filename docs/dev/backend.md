@@ -324,6 +324,33 @@ What holds for both, and must keep holding:
 `Check` is the settings page's test. It wants a tool call and an answer built on
 the result, since a greeting would pass for a model that cannot read a cluster.
 
+## Investigate
+
+`pkg/api/investigate.go` is the loop behind the console's button: the tools
+above on one side, the model client on the other. `diagnose` runs first, before
+the model has said anything, and everything after it goes through the same
+`runTool` as the MCP endpoint.
+
+- **Everything is bounded, because each round sends the conversation again**:
+  rounds and output tokens by the administrator, calls at once, bytes of
+  evidence and minutes by constants. At the last round the model is told to
+  answer with what it has, and only one that goes on reading is cut off.
+- **Every call gets an answer**, refused ones included. A provider refuses a
+  conversation with a call left open.
+- **The cluster is not the model's to choose.** `Tool.HeldSchema` leaves it out
+  of what is offered, and `hold` refuses another one.
+- **The conversation is the browser's.** A follow-up brings the earlier questions
+  and answers back as plain text. The server writes one `ai-investigate` record,
+  also when the person has gone, and never the words.
+- **The day's count is one conditional upsert** (`SpendAIQuestion`), so replicas
+  cannot both give out the last question.
+
+The answer is text from a model that has been reading logs, so the console never
+hands it to a Markdown renderer. `parseAnswer` cuts it into headings, lists,
+paragraphs and code, all drawn as text. The only thing that can be pressed is a
+reference, `[[kind/namespace/name#view]]`, and `parseReference` accepts one only
+when it names an object the console can open.
+
 ## Caching
 
 `pkg/cache` is a short-TTL read cache, five seconds by default, keyed on a hash

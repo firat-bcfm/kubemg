@@ -9,6 +9,7 @@ import {
   setUnauthorizedHandler,
   writeToken,
 } from '../api/client'
+import { forgetInvestigations } from '../lib/investigations'
 import { isMFAChallenge } from '../lib/mfa'
 import type { User } from '../api/types'
 import { invalidateQueries } from '../lib/query'
@@ -42,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Cached reads belong to the identity that asked for them. The next person
     // at this browser is a different identity, so nothing is carried over.
     invalidateQueries()
+    forgetInvestigations()
   }, [])
 
   // Restore the session from a stored token, dropping it if the server no

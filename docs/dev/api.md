@@ -452,6 +452,8 @@ See [Runtime settings](../reference/settings.md) for what each field means.
 | Method & path | Auth | Notes |
 | --- | --- | --- |
 | `POST /mcp` | `mcp` token or machine token | The [Model Context Protocol](https://modelcontextprotocol.io) over streamable HTTP, stateless: one JSON-RPC message in, one JSON answer out, no session id. Needs `Accept: application/json, text/event-stream`. `401` once the CLI session is revoked, checked before any tool runs; `403` while `mcp_enabled` is off. `GET` and `DELETE` are `405`. A tool that failed answers `200` with `isError: true` and the server's sentence. |
+| `GET /investigate` | Session | `{available, host?, model?}`: whether a model is connected, and where a question goes. |
+| `POST /clusters/:id/investigate` | Session, not a machine account | Body `{kind, namespace, name, question?, earlier[{question, answer}]}`. Answers as `application/x-ndjson`, one event a line: `tool` (a finished read), `text`, `note` (the text so far was a remark), `wait` (keep-alive), then `done` with `outcome` (`answered\|refused\|cut_short`) or `error`. Refused before the stream starts: `400` another kind, a question over 2000 characters or more than 10 earlier ones, `409` no model or a direct-mode cluster, `429` over the day's questions. |
 
 The tools are reads of the other routes on this page, made as the caller; see
 [Assistant tools](backend.md#assistant-tools). A machine token reaches the one

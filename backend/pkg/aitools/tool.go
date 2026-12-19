@@ -142,6 +142,17 @@ func (t Tool) Schema() map[string]any {
 	return schema
 }
 
+// HeldSchema is Schema for an assistant held to one cluster: it is not asked for
+// a cluster, because there is nothing to choose.
+func (t Tool) HeldSchema() map[string]any {
+	schema := t.Schema()
+	delete(schema["properties"].(map[string]any), argCluster)
+	if required, ok := schema["required"].([]string); ok {
+		schema["required"] = slices.DeleteFunc(required, func(name string) bool { return name == argCluster })
+	}
+	return schema
+}
+
 // call is one run of a tool.
 type call struct {
 	caller Caller

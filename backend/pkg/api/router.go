@@ -266,6 +266,7 @@ type Store interface {
 	AIModelConfig(ctx context.Context) (*db.AIModelConfig, error)
 	PutAIModelConfig(ctx context.Context, config *db.AIModelConfig) error
 	DeleteAIModelConfig(ctx context.Context) error
+	SpendAIQuestion(ctx context.Context, userID uint, at time.Time, limit int) (bool, error)
 
 	// Identity federation: the providers, the rules that say what an external
 	// group is worth, and the sync that applies them on every federated sign-in.
@@ -912,7 +913,10 @@ func NewRouter(opts Options) *gin.Engine {
 		sso.POST("/:id/callback", s.ssoCallback)
 		sso.GET("/:id/metadata", s.ssoMetadata)
 
+		v1.GET("/investigate", requireAuth, s.investigateOffer)
+
 		clusters := v1.Group("/clusters", requireAuth)
+		clusters.POST("/:id/investigate", s.investigate(router))
 		clusters.GET("", s.listClusters)
 		// Per-cluster counts of workloads needing a look, for the sidebar and
 		// the rail — only the clusters the caller may see findings on.

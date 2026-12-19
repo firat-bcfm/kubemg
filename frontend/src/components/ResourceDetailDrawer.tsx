@@ -1,5 +1,6 @@
-import { type ReactNode, Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { type ReactNode, Suspense, lazy, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
+  ArrowLeft,
   Ban,
   BellPlus,
   Bug,
@@ -15,9 +16,11 @@ import {
   RotateCcw,
   Server,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react'
 import {
   errorMessage,
+  fetchInvestigateOffer,
   fetchObservability,
   fetchPod,
   fetchPodOperations,
@@ -53,7 +56,10 @@ import { mayAskForVulns, showsVulnerabilities } from '../lib/vulnFindings'
 import { GitopsObjectPanel } from './GitopsObjectPanel'
 import { ObjectSettings } from './ObjectSettings'
 import { ObjectAlertsPanel } from './ObjectAlertsPanel'
+import { canInvestigate, needsLook } from '../lib/investigate'
+import { ask, conversationOf, wasTold, watchInvestigations } from '../lib/investigations'
 import { hasAlerting, supportsAlarms } from '../lib/alerting'
+import { InvestigatePanel } from './InvestigatePanel'
 import { HelmHistoryPanel } from './HelmHistoryPanel'
 import { HelmValuesPanel } from './HelmValuesPanel'
 import { LogExplorer } from './LogExplorer'
@@ -109,6 +115,7 @@ export type DetailTab =
   | 'values'
   | 'history'
   | 'reachability'
+  | 'investigate'
 
 /** The kinds whose Overview leads with a traffic map: the three routes
     forward, a Service back to the routes that reach it. */
@@ -158,6 +165,11 @@ export interface DetailTarget {
   tab?: DetailTab
   /** Opens the YAML or values tab ready to type, for the row's *Edit* action. */
   editing?: boolean
+  /** Opens with the Scale or Restart dialog asking, for an assistant's suggestion. */
+  action?: WorkloadActionName
+  /** What an assistant's answer was about, when a reference in it led here: the
+      way back to the answer. */
+  from?: DetailTarget
 }
 
 /**
@@ -272,7 +284,7 @@ export function ResourceDetailDrawer({
     container && !containerNames.includes(container) ? [...containerNames, container] : containerNames
 
   // The two workload writes, offered where the object is being read.
-  const [action, setAction] = useState<WorkloadActionName | null>(null)
+  const [action, setAction] = useState<WorkloadActionName | null>(target.action ?? null)
   const capability = workloadCapability(target.kind)
 
   /*
@@ -319,6 +331,18 @@ export function ResourceDetailDrawer({
    * exactly what "is the last run still going, and is it healthy" needs.
    */
   const workloadPods = !pod && !!target.namespace && supportsWorkloadPods(target.kind)
+
+  // Asking the assistant why this is not healthy. Nothing about it is drawn
+  // until an administrator has connected a model.
+  const subject =
+    !release && canInvestigate(target.kind, target.namespace)
+      ? { clusterId: cluster.id, kind: target.kind, namespace: target.namespace, name: target.name }
+      : null
+  const offer = useCachedQuery(subject ? 'investigate-offer' : null, fetchInvestigateOffer)
+  const conversation = useSyncExternalStore(watchInvestigations, () =>
+    subject ? conversationOf(subject) : null,
+  )
+  const asked = Boolean(conversation?.length)
 
   // A describe refused (the object was deleted, the grant changed) is not asked
   // again on the tick; opening the drawer again or Refresh does.
@@ -428,6 +452,42 @@ export function ResourceDetailDrawer({
   // namespace at all, which every one of those kinds does.
   if (!release && target.namespace && hasPodLabels(target.kind)) {
     tabs.push({ value: 'reachability', label: 'Reachability' })
+  }
+
+  // Beside the Overview it explains. It stays once something was asked, so the
+  // answer is still there when the object has recovered.
+  const host = offer.data?.available ? (offer.data.host ?? '') : ''
+  const unwell = needsLook(target.kind, describe, pod, failing(describe?.conditions).length > 0)
+  if (subject && host && (asked || tab === 'investigate')) {
+    tabs.splice(1, 0, { value: 'investigate', label: 'Investigate' })
+  }
+
+  const investigate = () => {
+    setTab('investigate')
+    // The first time, the panel says where the logs go and waits to be told.
+    if (subject && !asked && wasTold(host)) void ask(subject, host, '')
+  }
+
+  // A reference in an answer. One to this same object changes the view; the
+  // drawer is keyed by object, so any other is a new one that knows the way back.
+  const openReference = async (to: DetailTarget) => {
+    if (to.kind === target.kind && to.name === target.name && to.namespace === target.namespace) {
+      if (to.action) setAction(to.action)
+      else if (to.editing) onOpen?.({ ...to, pod, from: target.from })
+      if (!to.action) setTab(to.tab ?? 'overview')
+      return
+    }
+    const from: DetailTarget = { ...target, pod, tab: 'investigate', editing: undefined, action: undefined }
+    if (to.kind !== 'pods' || !to.namespace) {
+      onOpen?.({ ...to, from })
+      return
+    }
+    try {
+      onOpen?.({ ...to, from, pod: await fetchPod(cluster.id, to.namespace, to.name) })
+    } catch {
+      // Gone, or not theirs to read. The drawer says which.
+      onOpen?.({ ...to, from, tab: to.tab === 'logs' ? undefined : to.tab })
+    }
   }
 
   // What the object says it is running, for the scale dialog's prefill. It comes
@@ -595,6 +655,18 @@ export function ResourceDetailDrawer({
         ) : null}
 
         <div className="ml-auto flex min-h-10 min-w-0 flex-wrap items-center justify-end gap-2 py-1.5 empty:hidden">
+          {target.from && onOpen ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => target.from && onOpen(target.from)}>
+              <ArrowLeft aria-hidden="true" className="size-4" />
+              Back to the answer
+            </Button>
+          ) : null}
+          {subject && host && unwell && !asked && tab !== 'investigate' ? (
+            <Button type="button" size="sm" onClick={investigate}>
+              <Sparkles aria-hidden="true" className="size-4" />
+              Investigate
+            </Button>
+          ) : null}
           {alarmTarget ? (
             <Button type="button" size="sm" variant="primary" onClick={() => openAlarm(null)}>
               <BellPlus aria-hidden="true" className="size-4" />
@@ -744,6 +816,16 @@ export function ResourceDetailDrawer({
                 }
               : undefined
           }
+        />
+      ) : null}
+
+      {tab === 'investigate' && subject && host ? (
+        <InvestigatePanel
+          on={subject}
+          host={host}
+          label={target.label}
+          conversation={conversation ?? []}
+          onOpen={onOpen ? openReference : undefined}
         />
       ) : null}
 

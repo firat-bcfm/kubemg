@@ -80,6 +80,8 @@ var Verbs = []string{
 //   - assistant-tool: one call an assistant made as somebody. Its reads may be
 //     answered from memory, with no proxied row beneath them, so this row is the
 //     only account of what the assistant was shown.
+//   - ai-investigate: one question put to the connected model about an object.
+//     It is what left the building, and to whom.
 //   - jit-*: somebody being granted a stronger role than they hold, and for how
 //     long. These are the *fewest* rows in the table and the ones an auditor opens
 //     first — a suppressible privilege escalation record would make the whole
@@ -105,6 +107,7 @@ var alwaysRecorded = map[string]bool{
 	"read-only-on":       true,
 	"read-only-off":      true,
 	"assistant-tool":     true,
+	"ai-investigate":     true,
 	"jit-request":        true,
 	"jit-approve":        true,
 	"jit-reject":         true,
