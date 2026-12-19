@@ -32,6 +32,8 @@ One resolution answers "what can this person do right now on every cluster": dir
 1. **An expired grant is dropped on read.** A JIT elevation stops counting the second its window ends, not when a background sweep deletes the row.
 2. **Several grants for one cluster are merged.** The stronger role wins (`cluster-admin` > `edit` > `view`). If either side is cluster-wide, the result is cluster-wide. Otherwise the namespace lists are unioned. The merged result has no expiry if either side has none.
 
+3. **A read-only limit is applied last.** [Read-only mode](read-only.md), or a credential issued read-only, lowers the merged result to `view` and leaves team groups off the call. It can only lower: nothing merged in lifts it, an administrator's own access included.
+
 ### Worked example
 
 Ada has three grants on `prod-eu`:

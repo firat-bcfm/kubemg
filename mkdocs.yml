@@ -130,6 +130,7 @@ nav:
           - Password expiry: access/password-expiry.md
           - Kubeconfigs: access/kubeconfigs.md
           - The kubemg command line: access/cli.md
+          - Read-only access: access/read-only.md
           - Machine accounts: access/machine-accounts.md
           - Just-in-time access: access/jit.md
           - Command guardrails: access/guardrails.md

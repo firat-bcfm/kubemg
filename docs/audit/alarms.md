@@ -142,7 +142,7 @@ The rule form suggests common reasons (`OOMKilled`, `FailedScheduling`, `BackOff
 
 - A `cluster_event` rule with **neither** an `event_type` nor any `event_reasons` is refused, since it would match every event the cluster emits.
 - A `gitops_drift` rule naming an unknown tool, or an application name that is not a valid Kubernetes name, is refused. Drift matchers sent with another trigger are dropped.
-- An `audit` rule naming a verb the trail never records is refused, since it could never fire. Valid verbs are the suppressible verbs, `replay`, `recording-get`, `recording-delete`, `agent-connected`, `agent-disconnected`, `agent-displaced`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `cli-login`, `cli-session-revoke`, `password-expire`, `risk-accept` and `risk-withdraw`.
+- An `audit` rule naming a verb the trail never records is refused, since it could never fire. Valid verbs are the suppressible verbs, `replay`, `recording-get`, `recording-delete`, `agent-connected`, `agent-disconnected`, `agent-displaced`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `cli-login`, `cli-session-revoke`, `read-only-on`, `read-only-off`, `password-expire`, `risk-accept` and `risk-withdraw`.
 
 ## Testing a channel
 
