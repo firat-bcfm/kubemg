@@ -628,6 +628,9 @@ export interface AuditEvent {
    * on every row written before the field existed.
    */
   refused_by?: string
+  /** `mcp` or `console-assistant` when an assistant made the call in this
+      person's name. Absent when a person's own client did. */
+  via?: string
   /**
    * Where the call came from, as the server saw it. Both are absent on a record
    * with no caller (something this server did on its own) and on every row
@@ -805,6 +808,7 @@ export interface AuditQuery {
   status?: number
   streaming?: boolean
   failed?: boolean
+  via?: string
   q?: string
   /** RFC 3339 bounds. An explicit `from` beats `range`. */
   from?: string
@@ -2468,6 +2472,8 @@ export interface RuntimeSettings {
   cli_session_max_hours: number
   /** Empty in `overrides` means unset, which is allowed. */
   kubeconfig_issuance: KubeconfigIssuance | ''
+  /** Whether assistants may connect through the MCP endpoint. */
+  mcp_enabled: boolean
   public_url: string
   agent_image: string
   agent_namespace: string

@@ -59,9 +59,39 @@ func (a *Attempt) RefusalRecorded(status int) bool {
 	return a.recorded[status-400].Load()
 }
 
+type verdictKey struct{}
+
+// Verdict remembers, for one read KubeMG makes of its own API, who gave each
+// refusal in it. An answer handed back to an assistant is the server's own
+// sentence with a status, and "KubeMG refused" and "the cluster refused" are
+// different next steps that the two alone cannot tell apart.
+type Verdict struct {
+	byCluster [100]atomic.Bool
+}
+
+// WithVerdict starts remembering who refused what under the returned context.
+func WithVerdict(ctx context.Context) (context.Context, *Verdict) {
+	verdict := &Verdict{}
+	return context.WithValue(ctx, verdictKey{}, verdict), verdict
+}
+
+// ByCluster reports whether an answer with this status was the cluster's own.
+// The last record with a status decides, so a refusal KubeMG adds after a read
+// the cluster refused is not credited to the cluster.
+func (v *Verdict) ByCluster(status int) bool {
+	if v == nil || status < 400 || status > 499 {
+		return false
+	}
+	return v.byCluster[status-400].Load()
+}
+
 func noteRecorded(ctx context.Context, event Event) {
 	if ctx == nil {
 		return
+	}
+	if verdict, _ := ctx.Value(verdictKey{}).(*Verdict); verdict != nil &&
+		event.Status >= 400 && event.Status <= 499 {
+		verdict.byCluster[event.Status-400].Store(event.RefusedBy == "")
 	}
 	attempt, _ := ctx.Value(attemptKey{}).(*Attempt)
 	if attempt == nil {

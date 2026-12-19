@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { FileDiff, PlayCircle } from 'lucide-react'
 
 import type { AuditEvent } from '../api/types'
+import { viaLabel } from '../lib/auditVia'
 import { formatInstant, relativeAge } from '../lib/time'
 import { Age, Button, CodeBlock, DetailList, Pill, Sheet } from './primitives'
 import type { Tone } from '../lib/status'
@@ -162,6 +163,9 @@ export function AuditRecordSheet({
           rows={[
             { term: 'Source address', value: event.source_addr || <Absent /> },
             { term: 'Client', value: event.user_agent || <Absent /> },
+            // Drawn only when marked: it is the difference between what a person
+            // asked and what something asked in their name.
+            ...(event.via ? [{ term: 'Made by', value: viaLabel(event.via) }] : []),
           ]}
         />
         {!event.source_addr && !event.user_agent ? (

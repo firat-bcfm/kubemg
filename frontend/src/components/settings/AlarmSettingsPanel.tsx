@@ -1058,6 +1058,7 @@ const AUDIT_VERBS = [
   'cli-session-revoke',
   'read-only-on',
   'read-only-off',
+  'assistant-tool',
   'password-expire',
   'risk-accept',
   'risk-withdraw',

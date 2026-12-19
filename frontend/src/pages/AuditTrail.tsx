@@ -10,6 +10,7 @@ import {
   Radio,
   RefreshCw,
   ShieldX,
+  Sparkles,
   SquareTerminal,
 } from 'lucide-react'
 import { useParams } from 'react-router'
@@ -26,6 +27,7 @@ import { VerbPicker } from '../components/VerbPicker'
 import type { VerbGroup } from '../components/VerbPicker'
 import { AuditRecordSheet } from '../components/AuditRecordSheet'
 import { ManifestDiffView } from '../components/ManifestDiffView'
+import { AUDIT_VIA, viaLabel } from '../lib/auditVia'
 import { nameBesidePath } from '../lib/fleet'
 import { useUrlFlag, useUrlList, useUrlText } from '../lib/urlState'
 import { useTimeRange } from '../state/timerange-context'
@@ -99,6 +101,7 @@ const VERB_GROUPS: readonly VerbGroup[] = [
       'cli-session-revoke',
       'read-only-on',
       'read-only-off',
+      'assistant-tool',
       'password-expire',
       'risk-accept',
       'risk-withdraw',
@@ -174,6 +177,7 @@ export function AuditTrail() {
   // the rows it counted; the window rides the console's own `range` parameter.
   const [failedOnly, setFailedOnly] = useUrlFlag('failed')
   const [streamsOnly, setStreamsOnly] = useUrlFlag('streams')
+  const [via, setVia] = useUrlText('via')
   // The window. The preset is the console's, set in the header and carried in
   // the address, because "the last hour" has to mean one span in the trail and
   // in the charts beside it. The two boxes below are for the case a preset
@@ -206,6 +210,7 @@ export function AuditTrail() {
       namespace: namespace.trim() || undefined,
       failed: failedOnly || undefined,
       streaming: streamsOnly || undefined,
+      via: via || undefined,
       // An explicit boundary beats the preset on the server too, so sending both
       // is not ambiguous — but sending neither has to mean "everything", which is
       // what `all` says.
@@ -215,7 +220,7 @@ export function AuditTrail() {
       limit: PAGE_SIZE,
       offset,
     }),
-    [clusterId, userId, verbs, status, search, namespace, failedOnly, streamsOnly, from, to, range, offset],
+    [clusterId, userId, verbs, status, search, namespace, failedOnly, streamsOnly, via, from, to, range, offset],
   )
 
   const load = useCallback(async () => {
@@ -453,6 +458,22 @@ export function AuditTrail() {
               </Select>
             </div>
 
+            <div className="w-40">
+              <Select
+                aria-label="Filter by what made the call"
+                size="sm"
+                value={via}
+                onChange={(event) => narrow(() => setVia(event.target.value))}
+              >
+                <option value="">Any client</option>
+                {AUDIT_VIA.map((entry) => (
+                  <option key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
             <VerbPicker
               groups={VERB_GROUPS}
               selected={verbs}
@@ -573,6 +594,12 @@ export function AuditTrail() {
                   </Td>
                   <Td className="truncate font-data text-body text-fg">
                     {event.username || '-'}
+                    {event.via ? (
+                      <span title={viaLabel(event.via)}>
+                        <Sparkles aria-hidden="true" className="ml-1.5 inline size-3.5 align-[-2px] text-muted" />
+                        <span className="sr-only"> by {viaLabel(event.via)}</span>
+                      </span>
+                    ) : null}
                   </Td>
                   <Td className="hidden truncate font-data text-meta text-muted md:table-cell">
                     {event.cluster || '-'}

@@ -219,5 +219,5 @@ Every `kubectl` call made with a CLI credential is recorded like any other proxi
 | `POST /api/v1/auth/cli/device` | none | Start a sign-in (RFC 8628 device authorization) |
 | `POST /api/v1/auth/cli/token` | device code | Poll for the result |
 | `GET /api/v1/auth/cli/device/:code`, `POST .../approve`, `POST .../deny` | session | The approval page |
-| `GET /api/v1/auth/cli/clusters`, `POST /api/v1/auth/cli/credential`, `POST /api/v1/auth/cli/read-only`, `POST /api/v1/auth/cli/logout` | CLI session | What the CLI calls |
+| `GET /api/v1/auth/cli/clusters`, `POST /api/v1/auth/cli/credential`, `POST /api/v1/auth/cli/read-only`, `POST /api/v1/auth/cli/mcp`, `POST /api/v1/auth/cli/logout` | CLI session | What the CLI calls |
 | `GET /api/v1/cli-sessions`, `POST /api/v1/cli-sessions/:id/revoke` | session | The sessions in the credential register |

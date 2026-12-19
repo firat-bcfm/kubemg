@@ -19,13 +19,20 @@ const issuer = "kubemg"
 // lands on a laptop, so it must not also open the rest of the KubeMG API.
 const ScopeProxy = "proxy"
 
+// ScopeMCP marks a token that opens the assistant endpoint (MCPRoute) and
+// nothing else. It is minted from a CLI session for the bridge an assistant
+// starts, so it is handed to a process the person did not write: it must not
+// also open the console's API, or any cluster's proxy.
+const ScopeMCP = "mcp"
+
 // Claims is the KubeMG JWT payload.
 type Claims struct {
 	UserID   uint   `json:"uid"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
 	// Scope narrows what the token may do. Empty is a full session token;
-	// ScopeProxy is confined to ClusterID's proxy routes.
+	// ScopeProxy is confined to ClusterID's proxy routes and ScopeMCP to the
+	// assistant endpoint. A scope this build does not know opens nothing.
 	Scope string `json:"scope,omitempty"`
 	// ClusterID is the only cluster a scoped token may address.
 	ClusterID uint `json:"cid,omitempty"`
@@ -127,6 +134,21 @@ func (m *Manager) GenerateProxyTokenWithID(
 	}
 	// A promoted field cannot be set in a composite literal, and sign rebuilds
 	// the registered claims from this one anyway.
+	claims.ID = tokenID
+	return m.sign(claims, ttl)
+}
+
+// GenerateMCPToken signs a token for the assistant endpoint. It names no
+// cluster: which ones it reaches is the account's grants, resolved on each
+// read. tokenID is the CLI session's own id, for GenerateProxyTokenWithID's
+// reason - ending the session ends every token it minted.
+func (m *Manager) GenerateMCPToken(
+	userID uint, username, role string, ttl time.Duration, tokenID string,
+) (string, time.Time, error) {
+	if ttl <= 0 {
+		ttl = m.ttl
+	}
+	claims := Claims{UserID: userID, Username: username, Role: role, Scope: ScopeMCP}
 	claims.ID = tokenID
 	return m.sign(claims, ttl)
 }

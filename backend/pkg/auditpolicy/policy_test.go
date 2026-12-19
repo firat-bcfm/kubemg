@@ -53,6 +53,7 @@ func TestFloorSurvivesEverySelection(t *testing.T) {
 		{"naming a group's Kubernetes name", "group-k8s-name", 200, false, false},
 		{"turning read-only mode on", "read-only-on", 200, false, false},
 		{"ending read-only mode", "read-only-off", 200, false, false},
+		{"a call an assistant made", "assistant-tool", 200, false, false},
 		{"a verb this build does not know", "impersonate", 200, false, false},
 	}
 	for _, tc := range cases {

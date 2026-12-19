@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { errorMessage, fetchSettings, updateSettings } from '../../api/client'
 import type { KubeconfigIssuance, MFAEnforcement, SettingsResponse } from '../../api/types'
-import { Button, Field, Notice, Panel, Select, TextInput } from '../../components/primitives'
+import { Button, Field, Notice, Panel, Select, Switch, TextInput } from '../../components/primitives'
 import { SettingsGrid, SettingsLayout } from '../../components/settings/SettingsLayout'
 import { useUnsavedGuard } from '../../lib/unsavedGuard'
 
@@ -24,9 +24,10 @@ const MFA_POLICY: { value: MFAEnforcement; label: string }[] = [
   { value: 'all', label: 'Everyone' },
 ]
 
-/** GeneralSettings owns three server-wide decisions: where a target cluster
-    reaches this KubeMG, how long a credential it hands out may live, and whose
-    password sign-in also needs a second factor. */
+/** GeneralSettings owns the server-wide decisions that have no page of their
+    own: where a target cluster reaches this KubeMG, how long a credential it
+    hands out may live, whose password sign-in also needs a second factor, and
+    whether an assistant may connect. */
 export function GeneralSettings() {
   const [settings, setSettings] = useState<SettingsResponse | null>(null)
   const [publicUrl, setPublicUrl] = useState('')
@@ -36,6 +37,7 @@ export function GeneralSettings() {
   const [mfaPolicy, setMfaPolicy] = useState<MFAEnforcement>('off')
   const [cliHours, setCliHours] = useState('')
   const [issuance, setIssuance] = useState<KubeconfigIssuance>('allowed')
+  const [assistants, setAssistants] = useState(true)
   const [passwordDays, setPasswordDays] = useState('')
   const [ratePerSecond, setRatePerSecond] = useState('')
   const [rateBurst, setRateBurst] = useState('')
@@ -53,6 +55,7 @@ export function GeneralSettings() {
       setMfaPolicy(next.effective.mfa_enforcement || 'off')
       setCliHours(cliHoursDraft(next))
       setIssuance(next.effective.kubeconfig_issuance || 'allowed')
+      setAssistants(next.effective.mcp_enabled)
       setPasswordDays(passwordDaysDraft(next))
       setRatePerSecond(overrideDraft(next.overrides.proxy_rate_limit_per_second))
       setRateBurst(overrideDraft(next.overrides.proxy_rate_limit_burst))
@@ -105,6 +108,7 @@ export function GeneralSettings() {
         mfa_enforcement: mfaPolicy === 'off' ? '' : mfaPolicy,
         cli_session_max_hours: Number(cliHours.trim()) || 0,
         kubeconfig_issuance: issuance === 'allowed' ? '' : issuance,
+        mcp_enabled: assistants,
         // Empty is "no expiry", which the API spells 0.
         password_max_age_days: Number(passwordDays.trim()) || 0,
         // Empty is the default, which the API spells 0 — never "off".
@@ -117,6 +121,7 @@ export function GeneralSettings() {
       setMfaPolicy(next.effective.mfa_enforcement || 'off')
       setCliHours(cliHoursDraft(next))
       setIssuance(next.effective.kubeconfig_issuance || 'allowed')
+      setAssistants(next.effective.mcp_enabled)
       setPasswordDays(passwordDaysDraft(next))
       setRatePerSecond(overrideDraft(next.overrides.proxy_rate_limit_per_second))
       setRateBurst(overrideDraft(next.overrides.proxy_rate_limit_burst))
@@ -162,6 +167,7 @@ export function GeneralSettings() {
       mfaPolicy !== (settings.effective.mfa_enforcement || 'off') ||
       cliHours.trim() !== cliHoursDraft(settings) ||
       issuance !== (settings.effective.kubeconfig_issuance || 'allowed') ||
+      assistants !== settings.effective.mcp_enabled ||
       passwordDays.trim() !== passwordDaysDraft(settings) ||
       ratePerSecond.trim() !== overrideDraft(settings.overrides.proxy_rate_limit_per_second) ||
       rateBurst.trim() !== overrideDraft(settings.overrides.proxy_rate_limit_burst))
@@ -184,6 +190,7 @@ export function GeneralSettings() {
                 setMfaPolicy(settings.effective.mfa_enforcement || 'off')
                 setCliHours(cliHoursDraft(settings))
                 setIssuance(settings.effective.kubeconfig_issuance || 'allowed')
+                setAssistants(settings.effective.mcp_enabled)
                 setPasswordDays(passwordDaysDraft(settings))
                 setRatePerSecond(overrideDraft(settings.overrides.proxy_rate_limit_per_second))
                 setRateBurst(overrideDraft(settings.overrides.proxy_rate_limit_burst))
@@ -413,6 +420,23 @@ export function GeneralSettings() {
                   }}
                 />
               </Field>
+            </Panel>
+            <Panel
+              title="AI assistants"
+              info="An assistant reads with the person's own access, and cannot change anything. Every call is audited."
+              bodyClassName="p-4"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-body text-fg">Allow assistants to connect</span>
+                <Switch
+                  label="Allow assistants to connect"
+                  checked={assistants}
+                  onChange={(next) => {
+                    setAssistants(next)
+                    setSaved(false)
+                  }}
+                />
+              </div>
             </Panel>
           </SettingsGrid>
         ) : null}

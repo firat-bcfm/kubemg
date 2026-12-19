@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -47,9 +48,22 @@ type SessionGate func(c *gin.Context, claims *Claims) bool
 // routes that let its owner change it.
 func RequireAuthGated(m *Manager, verifier MachineTokenVerifier, gate SessionGate) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// A read KubeMG makes of its own API for somebody already verified: see
+		// WithCaller. It is checked before any header because it has none.
+		if caller := callerFrom(c.Request.Context()); caller != nil {
+			if c.Request.Method != http.MethodGet {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "an assistant can only read"})
+				return
+			}
+			c.Set(contextKey, caller)
+			c.Next()
+			return
+		}
+
 		var (
-			claims *Claims
-			err    error
+			claims  *Claims
+			err     error
+			machine bool
 		)
 
 		if token, ok := bearerToken(c.GetHeader("Authorization")); ok {
@@ -70,6 +84,7 @@ func RequireAuthGated(m *Manager, verifier MachineTokenVerifier, gate SessionGat
 					return
 				}
 				claims, err = verifier.VerifyMachineToken(c.Request.Context(), token)
+				machine = true
 			} else {
 				claims, err = m.Parse(token)
 			}
@@ -98,12 +113,8 @@ func RequireAuthGated(m *Manager, verifier MachineTokenVerifier, gate SessionGat
 			RefuseSession(c, "invalid or expired token")
 			return
 		}
-		// A kubeconfig token is a file on someone's laptop. It authenticates
-		// kubectl against the one cluster it was issued for and nothing else.
-		if claims.Scope == ScopeProxy && !isProxyRequest(c, claims.ClusterID) {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"error": "this token may only be used against its cluster's kubectl proxy",
-			})
+		if refusal := scopeRefusal(c, claims, machine); refusal != "" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": refusal})
 			return
 		}
 
@@ -114,6 +125,63 @@ func RequireAuthGated(m *Manager, verifier MachineTokenVerifier, gate SessionGat
 		c.Set(contextKey, claims)
 		c.Next()
 	}
+}
+
+// MCPRoute is the assistant endpoint: the only route a ScopeMCP token opens.
+const MCPRoute = "/api/v1/mcp"
+
+// scopeRefusal says why this credential may not be used on this route, or ""
+// when it may.
+//
+// The assistant endpoint takes the token minted for it and a machine account's,
+// for an agent in CI. A console session and a kubeconfig are refused there: the
+// first would let any page script holding it speak to the endpoint, and the
+// second is a file whose one promise is that it opens one cluster's proxy.
+func scopeRefusal(c *gin.Context, claims *Claims, machine bool) string {
+	if c.FullPath() == MCPRoute {
+		if claims.Scope == ScopeMCP || machine {
+			return ""
+		}
+		return "the assistant endpoint takes a token minted from a kubemg CLI session, or a machine account's token"
+	}
+	switch claims.Scope {
+	case "":
+		return ""
+	case ScopeProxy:
+		// A kubeconfig token is a file on someone's laptop. It authenticates
+		// kubectl against the one cluster it was issued for and nothing else.
+		if !isProxyRequest(c, claims.ClusterID) {
+			return "this token may only be used against its cluster's kubectl proxy"
+		}
+		return ""
+	case ScopeMCP:
+		return "this token may only be used against the assistant endpoint, " + MCPRoute
+	default:
+		// Refused rather than ignored: a scope exists to narrow, and one this
+		// build cannot read is not the same as none.
+		return "this token carries a scope this server does not know"
+	}
+}
+
+type callerKey struct{}
+
+// WithCaller marks a request KubeMG makes of its own API, in process, for a
+// caller whose credential it has already verified. RequireAuth takes the claims
+// from here and reads no header.
+//
+// The key is this package's own and the value lives on a Go context, so nothing
+// that arrives over the network can set it. It is accepted for GET only, which
+// is what keeps "an assistant only reads" true whatever a tool asks for.
+func WithCaller(ctx context.Context, claims *Claims) context.Context {
+	return context.WithValue(ctx, callerKey{}, claims)
+}
+
+// HasCaller reports whether this request was made by WithCaller.
+func HasCaller(ctx context.Context) bool { return callerFrom(ctx) != nil }
+
+func callerFrom(ctx context.Context) *Claims {
+	claims, _ := ctx.Value(callerKey{}).(*Claims)
+	return claims
 }
 
 // ClaimsFrom retrieves the verified claims from a Gin context.

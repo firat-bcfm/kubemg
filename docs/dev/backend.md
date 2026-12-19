@@ -244,6 +244,52 @@ dispatcher deduplicates, cools off and drops, all of which lose records.
 Selective audit is deliberately not applied to it, for the same reason it is not
 applied to the structured log.
 
+## Assistant tools
+
+`pkg/aitools` is everything an AI assistant may ask, and `pkg/api/mcp.go` is
+where one asks it. **A tool is a read that already exists**: a name, a
+one-sentence description, a list of arguments, and a `GET` of this server's own
+API, trimmed. The package holds no store, no tunnel and no grant. It is handed a
+`Reader`, and the one the server gives it dispatches in process through the
+router with the caller's verified claims on the context (`auth.WithCaller`), so
+the route's own middleware and handler decide what the person may see. Two
+things follow, and both are rules:
+
+- **There is no second authorization path.** A tool that queried the store or
+  called the proxy would be one.
+- **Nothing here writes.** `RequireAuth` refuses an in-process caller for any
+  method but `GET`, whatever a tool asks for.
+
+To add one: put a `Tool` in `registry` (`tools.go`), with the arguments as
+`param`s. The schema an assistant sees and the validation its call goes through
+are both built from that list. Mark an argument that names something in
+Kubernetes `object: true`, which holds it to the characters such a name may
+have. Name the tool in `mcpInstructions`, which a test checks, and add its route
+to the allow list in `TestNoToolReachesARouteThatHandsOutACredential`.
+
+What every answer goes through, in this order:
+
+1. **The scrubber** (`scrub.go`): known token formats, private keys, URL
+   passwords, and values under a credential's name in JSON, YAML, an environment
+   entry or an assignment. A best effort, and documented as one. A cut made
+   before it would leave half a credential it no longer recognises, so a log is
+   scrubbed and then shortened.
+2. **Pruning**: nulls and empty strings go, `false` and `0` stay.
+3. **`fit`**: the longest list loses rows from its end until the answer is under
+   `maxAnswer`, with `<list>_omitted` and `truncated: true` beside what was cut.
+   A server's own `truncated` is passed on. An answer that is short and does not
+   say so is the one mistake an assistant cannot notice.
+
+A failure is the server's own sentence, and says who refused: `bastion.Verdict`
+remembers whether a `4xx` came from the cluster or from kubemg.
+
+The endpoint adds what the router cannot. The **revocation snapshot** is checked
+before any tool runs and again before each read, because the gateway's check
+covers only calls that reach the gateway and the cluster list never does. **One
+`assistant-tool` record** is written per call, because a repeated read is served
+by the cache and leaves no row of its own. And **`bastion.WithVia`** marks that
+record and everything recorded beneath it.
+
 ## Caching
 
 `pkg/cache` is a short-TTL read cache, five seconds by default, keyed on a hash

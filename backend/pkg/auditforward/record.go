@@ -67,6 +67,9 @@ func encode(ctx context.Context, event bastion.Event) (record, bool) {
 		fields["source_addr"] = source.Addr
 		fields["user_agent"] = source.UserAgent
 	}
+	if via := bastion.ViaFrom(ctx); via != "" {
+		fields["via"] = via
+	}
 	if event.Namespace != "" {
 		fields["namespace"] = event.Namespace
 	}

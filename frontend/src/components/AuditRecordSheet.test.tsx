@@ -86,6 +86,20 @@ describe('an audit record, opened', () => {
     expect(screen.getByText('kubectl/v1.31.0')).toBeTruthy()
   })
 
+  it('says when an assistant made the call, and nothing when a person did', () => {
+    render(<AuditRecordSheet event={record({ via: 'mcp' })} onClose={() => {}} />)
+    expect(screen.getByText('MCP assistant')).toBeTruthy()
+    cleanup()
+
+    // A value from a newer server is still not a person's own call.
+    render(<AuditRecordSheet event={record({ via: 'something-new' })} onClose={() => {}} />)
+    expect(screen.getByText('something-new')).toBeTruthy()
+    cleanup()
+
+    render(<AuditRecordSheet event={record()} onClose={() => {}} />)
+    expect(screen.queryByText('Made by')).toBeNull()
+  })
+
   it('says a missing source was not recorded, and why it cannot be filled in', () => {
     render(<AuditRecordSheet event={record()} onClose={() => {}} />)
     expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0)

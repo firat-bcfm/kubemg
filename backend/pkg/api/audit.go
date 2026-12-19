@@ -3,12 +3,14 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/kubemg/kubemg/backend/pkg/bastion"
 	"github.com/kubemg/kubemg/backend/pkg/db"
 )
 
@@ -58,6 +60,9 @@ type auditEventResponse struct {
 	// recorded" rather than drawing a blank cell that reads as an unknown host.
 	SourceAddr string `json:"source_addr,omitempty"`
 	UserAgent  string `json:"user_agent,omitempty"`
+	// Via is "mcp" or "console-assistant" when an assistant made the call as
+	// this person, and absent when the person did.
+	Via string `json:"via,omitempty"`
 	// Diff is the stored field-level diff of a manifest write (pkg/objdiff's
 	// Result, JSON-encoded on the way in), present only on an `update` row
 	// written while the "record manifest diffs" setting was on for a
@@ -107,6 +112,7 @@ func toAuditResponse(event db.AuditEvent) auditEventResponse {
 		Diff:               diff,
 		SourceAddr:         event.SourceAddr,
 		UserAgent:          event.UserAgent,
+		Via:                event.Via,
 	}
 }
 
@@ -211,6 +217,15 @@ func auditFilterFrom(c *gin.Context) (db.AuditFilter, bool) {
 
 	filter.Namespace = strings.TrimSpace(c.Query("namespace"))
 	filter.Search = strings.TrimSpace(c.Query("q"))
+	// One object, exactly - what `q` can only approximate, since it matches a
+	// fragment of any column.
+	filter.Resource = strings.TrimSpace(c.Query("resource"))
+	filter.Name = strings.TrimSpace(c.Query("name"))
+	if filter.Via = strings.ToLower(strings.TrimSpace(c.Query("via"))); filter.Via != "" &&
+		!slices.Contains(bastion.ViaValues, filter.Via) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "via must be " + strings.Join(bastion.ViaValues, " or ")})
+		return filter, false
+	}
 	filter.Streaming = c.Query("streaming") == "true"
 	filter.FailedOnly = c.Query("failed") == "true"
 
