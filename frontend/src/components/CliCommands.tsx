@@ -106,7 +106,7 @@ export function CliCommands({
           and put it on your PATH - one static binary, no dependencies.
         </p>
       ) : null}
-      <CodeBlock label="Sign in (once a day)" value={`kubemg login --server ${server}`} wrap />
+      <CodeBlock label="Sign in (once a day)" value={`kubemg login --server ${shellQuote(server)}`} wrap />
       {fingerprints.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <CodeBlock label="This server’s certificate (SHA-256)" value={fingerprints.join('\n')} wrap />

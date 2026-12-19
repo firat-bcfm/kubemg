@@ -14,6 +14,12 @@ describe('connecting an assistant', () => {
     expect(JSON.parse(configFile('cursor', SERVER))).toEqual({ mcpServers: { kubemg: { type: 'stdio', ...entry } } })
   })
 
+  it('keeps the address one word of the command', () => {
+    expect(claudeCodeCommand('https://kubemg.example.com/;id')).toBe(
+      "claude mcp add --scope user kubemg -- kubemg mcp --server 'https://kubemg.example.com/;id'",
+    )
+  })
+
   it('packs the same entry into the link Cursor opens', () => {
     const link = new URL(cursorInstallLink(SERVER))
     expect(link.protocol).toBe('cursor:')

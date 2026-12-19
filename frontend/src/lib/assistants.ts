@@ -3,6 +3,8 @@
  * kubemg command line as a bridge to this server; only the form differs.
  */
 
+import { shellQuote } from './shellQuote'
+
 export type Assistant = 'claude-code' | 'claude-desktop' | 'cursor'
 
 const NAME = 'kubemg'
@@ -13,7 +15,7 @@ function args(server: string): string[] {
 
 /** `--scope user` adds it for every project rather than the open folder. */
 export function claudeCodeCommand(server: string): string {
-  return `claude mcp add --scope user ${NAME} -- kubemg ${args(server).join(' ')}`
+  return `claude mcp add --scope user ${NAME} -- kubemg ${args(server).map(shellQuote).join(' ')}`
 }
 
 /** The block a client's own configuration file takes. */
