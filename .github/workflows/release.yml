@@ -319,7 +319,7 @@ jobs:
             --generate-notes \
             --verify-tag
 
-  # The kubemg CLI: six archives and a SHA256SUMS, attached to the draft release
+  # The kubemg CLI: six archives, the Claude Desktop extension and a SHA256SUMS, attached to the draft release
   # the job above opened — the same files `make cli-dist` builds, from the same
   # script. A workflow_dispatch run builds them and attaches nothing, which is
   # how the script is exercised without a tag.

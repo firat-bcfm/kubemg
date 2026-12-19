@@ -1,6 +1,6 @@
 # Read-only access
 
-Let an AI assistant, a script or a colleague at your keyboard look at a cluster without being able to change it. There are two ways, and they protect from different things:
+Let an AI assistant, a script or a colleague at your keyboard look at a cluster without being able to change it. This page is about what runs `kubectl` as you; an assistant connected [to kubemg itself](assistants.md) can only read in the first place. There are two ways, and they protect from different things:
 
 | | A read-only credential | Read-only mode |
 | --- | --- | --- |

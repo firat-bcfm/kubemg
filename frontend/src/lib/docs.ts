@@ -59,6 +59,7 @@ export const DOCS = {
   },
   access: {
     readOnly: 'access/read-only.md',
+    assistants: 'access/assistants.md',
   },
   deployment: {
     page: 'reference/settings.md#deployment-posture-read-only-not-a-setting',

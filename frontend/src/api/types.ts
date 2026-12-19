@@ -2413,6 +2413,8 @@ export interface KubeconfigPolicy {
       before asking to trust it. Empty when the certificate is publicly
       trusted. */
   tls_fingerprints?: string[]
+  /** Whether an assistant may connect to this server. */
+  mcp_enabled?: boolean
 }
 
 export type KubeconfigIssuance = 'allowed' | 'cli_only'
@@ -2423,6 +2425,8 @@ export interface CLIDownloads {
   available: boolean
   downloads: { os: string; arch: string; path: string; size: number; sha256: string }[]
   releases_url: string
+  /** The Claude Desktop extension, where this server carries it. */
+  desktop_extension?: { path: string; size: number; sha256: string }
 }
 
 /** One `kubemg login` waiting for approval, as the approval page shows it. */

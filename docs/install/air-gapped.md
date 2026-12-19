@@ -88,7 +88,7 @@ from a mirror path that allows anonymous pulls.
 
 ## The kubemg CLI
 
-Nothing extra to carry across. The management-plane image holds the `kubemg` command line for Linux, macOS and Windows (amd64 and arm64), and serves it at `/downloads/cli` - people download it from the server they sign in to, and **My credentials → Use the command line** links it. See [The kubemg command line](../access/cli.md#installing-it).
+Nothing extra to carry across. The management-plane image holds the `kubemg` command line for Linux, macOS and Windows (amd64 and arm64), and serves it at `/downloads/cli` - people download it from the server they sign in to, and **My credentials → Use the command line** links it. See [The kubemg command line](../access/cli.md#installing-it). The [Claude Desktop extension](../access/assistants.md#claude-desktop) is served the same way.
 
 ## The chart itself
 
