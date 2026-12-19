@@ -263,6 +263,9 @@ type Store interface {
 	SMTPConfig(ctx context.Context) (*db.SMTPConfig, error)
 	PutSMTPConfig(ctx context.Context, config *db.SMTPConfig) error
 	DeleteSMTPConfig(ctx context.Context) error
+	AIModelConfig(ctx context.Context) (*db.AIModelConfig, error)
+	PutAIModelConfig(ctx context.Context, config *db.AIModelConfig) error
+	DeleteAIModelConfig(ctx context.Context) error
 
 	// Identity federation: the providers, the rules that say what an external
 	// group is worth, and the sync that applies them on every federated sign-in.
@@ -1665,6 +1668,11 @@ func NewRouter(opts Options) *gin.Engine {
 		settings.PUT("/smtp", s.putSMTP)
 		settings.DELETE("/smtp", s.deleteSMTP)
 		settings.POST("/smtp/test", s.testSMTP)
+		// The model behind the console's assistant; its key is sealed too.
+		settings.GET("/ai", s.getAIModel)
+		settings.PUT("/ai", s.putAIModel)
+		settings.DELETE("/ai", s.deleteAIModel)
+		settings.POST("/ai/test", s.testAIModel)
 		// Read-only, and read-only by nature: these are the boot-time facts the
 		// setup wizard reports, on a page that outlives the wizard. Nothing here
 		// can be written from a browser — see Deployment.

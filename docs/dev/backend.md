@@ -290,6 +290,40 @@ covers only calls that reach the gateway and the cluster list never does. **One
 by the cache and leaves no row of its own. And **`bastion.WithVia`** marks that
 record and everything recorded beneath it.
 
+## The model client
+
+`pkg/aimodel` asks the one model an administrator connected. It speaks two
+protocols and knows no provider: the presets on the settings page only fill the
+form in.
+
+- **Anthropic Messages** goes through the official Go SDK, with
+  `WithoutEnvironmentDefaults`: an `ANTHROPIC_API_KEY` in the server's
+  environment must not decide who is billed. The key is sent as `x-api-key`,
+  the one header every address takes a key in; the SDK's own bearer token reads
+  as a Microsoft Entra sign-in on Foundry. Amazon Bedrock refuses the current
+  `anthropic-version` for older Claude models, so a `400` from a Bedrock host is
+  asked once more in the previous version.
+- **OpenAI Chat Completions** is written out over `net/http`. The official
+  library brings two cloud SDKs with it, and what matters here is being
+  forgiving about servers that are only nearly compatible: whole calls sent
+  under one index, calls without an id, no closing line, `max_tokens` in place
+  of `max_completion_tokens`.
+
+What holds for both, and must keep holding:
+
+- **A conversation is append-only.** `Reply.Turn` holds the model's message as
+  it arrived and goes back unchanged. Claude ties its thinking to the
+  conversation it came from and refuses an edited one.
+- **Nothing optional is sent**: no `tool_choice`, thinking, effort or sampling
+  settings. Each is refused by some model in use.
+- **A retry never repeats text.** A `429` or a `5xx` is asked again up to twice,
+  and only while nothing has been handed to the caller.
+- **An answer without its end is an error** (`ErrCutOff`), never a short answer.
+- **A redirect is refused**, so the key and the question cannot follow one.
+
+`Check` is the settings page's test. It wants a tool call and an answer built on
+the result, since a greeting would pass for a model that cannot read a cluster.
+
 ## Caching
 
 `pkg/cache` is a short-TTL read cache, five seconds by default, keyed on a hash

@@ -410,6 +410,10 @@ curl -sk "https://localhost:8443/api/v1/clusters/3/resources/pods?namespace=paym
 | `PUT /settings/smtp` | Admin | Body `{host, port, security (starttls\|tls\|none), username, password?, from}`. `password` absent keeps the stored one - only while `host` (case-insensitive) and `username` are unchanged, else `400` - `""` clears it; an empty `username` drops it. Validated, never dialled: `400` for a host with a scheme or port, a bad port or sender, or a login over `none` to anything but a loopback host. Password stored sealed. |
 | `DELETE /settings/smtp` | Admin | Mail stops. `204`. |
 | `POST /settings/smtp/test` | Admin | Body `{to?}` (defaults to the caller's email). Sends one message through the stored relay. `409` no relay, `400` no recipient, `502` with the relay's own refusal. |
+| `GET /settings/ai` | Admin | The model the console's assistant asks: `{configured, protocol, base_url, model, has_key, ca_bundle, allow_http, questions_per_day, max_rounds, max_output_tokens, updated_at}`. The key is never returned. The limits hold their defaults when no model is connected. |
+| `PUT /settings/ai` | Admin | Body `{protocol (anthropic\|openai), base_url, model, key?, ca_bundle, allow_http, questions_per_day?, max_rounds?, max_output_tokens?}`. `key` absent keeps the stored one, only while scheme, host and port are unchanged, else `400`; `""` clears it. A pasted request address is reduced to its base. Validated, never dialled: `400` for an address with a login or a query, a CA bundle with no certificate, or a limit out of range; `400` with `code: plain_http` for plain http to anything but a loopback host until `allow_http` is sent. |
+| `DELETE /settings/ai` | Admin | Disconnects the model and deletes the key. `204`. |
+| `POST /settings/ai/test` | Admin | Asks the stored model to call a tool and go on from its answer: `{ok, model, said}`. `409` no model, `502` with the provider's own words. Bounded at two minutes. |
 
 See [Runtime settings](../reference/settings.md) for what each field means.
 

@@ -61,6 +61,7 @@ backend/            Go server: Gin + GORM + PostgreSQL 16
   pkg/guardrails/     command guardrails - the one refusal kubemg makes itself
   pkg/auditpolicy/    which verbs reach the table, and the floor nothing suppresses
   pkg/aitools/        the tools an assistant may call
+  pkg/aimodel/        the client for the one model an administrator connected
   pkg/auditforward/   syslog forwarding of the complete trail
   pkg/observability/  datasources, the server-side query builder, alarms
   pkg/helm/           Helm used as a library, never reimplemented

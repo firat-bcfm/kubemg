@@ -268,6 +268,38 @@ export interface SMTPRelayInput {
   from: string
 }
 
+export type AIProtocol = 'anthropic' | 'openai'
+
+/** The model the console's own assistant asks. The key is write-only: it reads
+    back as `has_key`. The limits are there with or without a model. */
+export interface AIModel {
+  configured: boolean
+  protocol?: AIProtocol
+  base_url?: string
+  model?: string
+  has_key: boolean
+  ca_bundle?: string
+  allow_http: boolean
+  questions_per_day: number
+  max_rounds: number
+  max_output_tokens: number
+  updated_at?: string
+}
+
+export interface AIModelInput {
+  protocol: AIProtocol
+  base_url: string
+  model: string
+  /** Omitted keeps the stored key; `''` clears it. */
+  key?: string
+  ca_bundle: string
+  /** Somebody confirmed an address that is not encrypted. */
+  allow_http: boolean
+  questions_per_day: number
+  max_rounds: number
+  max_output_tokens: number
+}
+
 export interface PasswordChange {
   current_password: string
   new_password: string

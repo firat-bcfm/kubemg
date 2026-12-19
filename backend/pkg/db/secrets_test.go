@@ -84,6 +84,7 @@ func TestSecretColumnsCoverEveryCredential(t *testing.T) {
 		"sso_providers.ldap_bind_password",
 		"user_mfa_factors.secret",
 		"smtp_configs.password",
+		"ai_model_configs.api_key",
 	} {
 		if !got[want] {
 			t.Errorf("%s is not tagged serializer:secret", want)
@@ -433,6 +434,28 @@ func TestSMTPPasswordIsSealed(t *testing.T) {
 	}
 	got := varsString(vars)
 	if strings.Contains(got, "relay-password") || !strings.Contains(got, secretbox.Prefix) {
+		t.Fatalf("upsert sent %s", got)
+	}
+}
+
+// So is the model's key.
+func TestAIModelKeyIsSealed(t *testing.T) {
+	box := secretTestBox(t, 1)
+	withBox(t, box)
+	gdb := dryRunDB(t)
+
+	var vars []any
+	if err := gdb.Callback().Create().After("gorm:create").Register("test:capture", func(tx *gorm.DB) {
+		vars = tx.Statement.Vars
+	}); err != nil {
+		t.Fatal(err)
+	}
+	config := &AIModelConfig{Protocol: "anthropic", BaseURL: "https://api.anthropic.com", Model: "m", APIKey: "model-key"}
+	if err := NewStore(gdb).PutAIModelConfig(context.Background(), config); err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	got := varsString(vars)
+	if strings.Contains(got, "model-key") || !strings.Contains(got, secretbox.Prefix) {
 		t.Fatalf("upsert sent %s", got)
 	}
 }

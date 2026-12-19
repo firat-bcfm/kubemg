@@ -87,6 +87,8 @@ is stored encrypted (AES-256-GCM, written as `enc:v1:…`):
 | Alarm channel extra headers (a header can carry a token as well as the secret field can) | `alarm_channels.headers` |
 | OIDC client secrets | `sso_providers.client_secret` |
 | LDAP bind passwords | `sso_providers.ldap_bind_password` |
+| The mail relay's password | `smtp_configs.password` |
+| The AI model's key | `ai_model_configs.api_key` |
 
 What is **not** encrypted, and why:
 
