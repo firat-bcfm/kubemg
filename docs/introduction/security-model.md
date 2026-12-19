@@ -26,7 +26,7 @@ strictly larger blast radius.
 
 That is true, and on its own misleading. The agent's service account may
 **impersonate**, and the agent forwards whatever the bastion sends. Its grant is
-narrowed to kubemg's own four groups, so it cannot claim `system:masters`, but
+narrowed to kubemg's own five groups, so it cannot claim `system:masters`, but
 one of those groups is bound to `cluster-admin` and the user name can be any
 name. **The bastion plus the tunnel is, in effect, `system:masters` on every
 agent-mode cluster.** The [threat model](threat-model.md#what-the-bastion-is)
@@ -81,7 +81,7 @@ impersonated as.
 The `kubemg:u:` prefix stops a *username* from widening it: an account named
 like a ServiceAccount or a `system:` identity would otherwise be that identity
 to the cluster. Usernames containing `:` are refused, and the agent may
-impersonate only kubemg's four groups and no ServiceAccount. See
+impersonate only kubemg's five groups and no ServiceAccount. See
 [Why the username is prefixed](../access/model.md#why-the-username-is-prefixed).
 
 ## The confined proxy-scoped JWT

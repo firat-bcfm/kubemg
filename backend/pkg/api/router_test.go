@@ -359,12 +359,13 @@ func (f *fakeStore) TeamGroupsForCluster(_ context.Context, clusterID uint) ([]s
 	return out, nil
 }
 
-func (f *fakeStore) ConfirmAgentTeamGroups(_ context.Context, clusterID uint, names []string) error {
+func (f *fakeStore) ConfirmAgentTeamGroups(_ context.Context, clusterID uint, names []string, readOnlyGroup bool) error {
 	cluster, ok := f.clusters[clusterID]
 	if !ok {
 		return db.ErrNotFound
 	}
 	cluster.AgentTeamGroups = db.JoinNamespaces(names)
+	cluster.AgentReadOnlyGroup = cluster.AgentReadOnlyGroup || readOnlyGroup
 	for _, group := range f.groups {
 		if slices.Contains(names, group.K8sName) {
 			group.K8sNameLocked = true
@@ -399,6 +400,16 @@ func (f *fakeStore) ForgetAgentTeamGroup(_ context.Context, clusterID uint, name
 	kept := db.WithoutTeamGroup(cluster.AgentTeamGroups, name)
 	changed := kept != cluster.AgentTeamGroups
 	cluster.AgentTeamGroups = kept
+	return changed, nil
+}
+
+func (f *fakeStore) ForgetAgentReadOnlyGroup(_ context.Context, clusterID uint) (bool, error) {
+	cluster, ok := f.clusters[clusterID]
+	if !ok {
+		return false, nil
+	}
+	changed := cluster.AgentReadOnlyGroup
+	cluster.AgentReadOnlyGroup = false
 	return changed, nil
 }
 

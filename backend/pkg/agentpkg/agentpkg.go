@@ -88,7 +88,7 @@ type Options struct {
 	ImagePullSecret string
 	// TeamGroups are the names of the KubeMG groups holding a grant on this
 	// cluster. Each is added to the agent's impersonator ClusterRole as
-	// `kubemg:g:<name>`, beside the four fixed groups, so the agent may assert
+	// `kubemg:g:<name>`, beside the fixed groups, so the agent may assert
 	// it. Empty renders the package exactly as base/ ships it.
 	TeamGroups []string
 }
@@ -102,7 +102,7 @@ const TeamGroupPrefix = "kubemg:g:"
 // else. It is matched exactly, and a render that cannot find it fails: the
 // alternative is a package whose agent silently cannot assert the teams it
 // was rendered for.
-const fixedGroupNames = `resourceNames: ["kubemg:view", "kubemg:edit", "kubemg:cluster-admin", "kubemg:users"]`
+const fixedGroupNames = `resourceNames: ["kubemg:view", "kubemg:edit", "kubemg:cluster-admin", "kubemg:users", "kubemg:readonly"]`
 
 // dns1123Label is what Kubernetes itself requires of a namespace name. It is
 // also what keeps the value inert everywhere it lands unquoted in the

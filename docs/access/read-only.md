@@ -22,7 +22,7 @@ Both do the same thing to a call. Your role on the cluster is lowered to `view`,
 
 `kubectl auth can-i VERB RESOURCE` still works. `kubectl auth can-i --list` does not.
 
-Because the role is `view`, an administrator also stops seeing what `view` does not cover: nodes, persistent volumes and the cluster's RBAC objects.
+Because the role is `view`, an administrator also stops seeing the cluster's RBAC objects. Nodes, node metrics, persistent volumes and storage classes stay readable for somebody who holds `cluster-admin` on the whole cluster, once its agent package is [re-applied and confirmed](../clusters/agent.md#the-read-only-group). Before that they are hidden too. Nobody sees more in read-only than they do without it.
 
 The refusal says which of the two holds, until when, and who can end it:
 

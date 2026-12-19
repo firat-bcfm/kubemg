@@ -146,7 +146,7 @@ func TestRevokingOrDeletingAGroupClearsItsConfirmation(t *testing.T) {
 	user, clusters := seedTeam(t, gdb)
 	a := seedGroup(t, store, gdb, "Team A", "a", user, clusters[0])
 	b := seedGroup(t, store, gdb, "Team B", "b", user, clusters[0])
-	if err := store.ConfirmAgentTeamGroups(ctx, clusters[0].ID, []string{"a", "b"}); err != nil {
+	if err := store.ConfirmAgentTeamGroups(ctx, clusters[0].ID, []string{"a", "b"}, false); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	confirmed := func() string {
@@ -196,7 +196,7 @@ func TestConcurrentWithdrawalsDoNotResurrectAName(t *testing.T) {
 	ctx := context.Background()
 	_, clusters := seedTeam(t, gdb)
 	names := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
-	if err := store.ConfirmAgentTeamGroups(ctx, clusters[0].ID, names); err != nil {
+	if err := store.ConfirmAgentTeamGroups(ctx, clusters[0].ID, names, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -315,7 +315,7 @@ func TestKubernetesNameIsEditableUntilConfirmed(t *testing.T) {
 	if _, err := store.SetGroupK8sName(ctx, group.ID, "payments-eu"); err != nil {
 		t.Fatalf("renaming before any confirmation: %v", err)
 	}
-	if err := store.ConfirmAgentTeamGroups(ctx, clusters[0].ID, []string{"payments-eu"}); err != nil {
+	if err := store.ConfirmAgentTeamGroups(ctx, clusters[0].ID, []string{"payments-eu"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SetGroupK8sName(ctx, group.ID, "payments"); !errors.Is(err, ErrNameLocked) {
@@ -373,5 +373,31 @@ func TestMigrateLocksNamesAlreadyConfirmed(t *testing.T) {
 	}
 	if _, err := store.SetGroupK8sName(ctx, free.ID, "renamed"); err != nil {
 		t.Fatalf("an unconfirmed name: %v", err)
+	}
+}
+
+// The confirmation of kubemg:readonly is set only when the request says so, kept
+// by one that does not, and withdrawn once.
+func TestPostgresReadOnlyGroupConfirmation(t *testing.T) {
+	store, gdb := postgresStore(t)
+	ctx := context.Background()
+	cluster := Cluster{Name: "ro", ConnectionMode: ModeAgent}
+	if err := gdb.Create(&cluster).Error; err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+	for i, step := range []struct{ send, want bool }{{false, false}, {true, true}, {false, true}} {
+		if err := store.ConfirmAgentTeamGroups(ctx, cluster.ID, nil, step.send); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		got, err := store.ClusterByID(ctx, cluster.ID)
+		if err != nil || got.AgentReadOnlyGroup != step.want {
+			t.Fatalf("step %d: confirmed = %v (%v), want %v", i, got.AgentReadOnlyGroup, err, step.want)
+		}
+	}
+	for i, want := range []bool{true, false} {
+		changed, err := store.ForgetAgentReadOnlyGroup(ctx, cluster.ID)
+		if err != nil || changed != want {
+			t.Fatalf("withdrawal %d: changed = %v (%v), want %v", i, changed, err, want)
+		}
 	}
 }

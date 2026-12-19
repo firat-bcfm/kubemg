@@ -110,6 +110,14 @@ func (a UserClusterAccess) HeldRole() string {
 	return a.K8sRole
 }
 
+// ReadsClusterScope reports whether a lowered grant may still be shown the
+// cluster's nodes and storage, which view does not cover. Only for somebody who
+// could see them before: cluster-admin is the one role that does, over the whole
+// cluster. For anybody else it would be access the limit gave them.
+func (a UserClusterAccess) ReadsClusterScope() bool {
+	return a.ReadOnly != nil && a.ReadOnly.HeldRole == K8sRoleClusterAdmin && len(a.NamespaceList()) == 0
+}
+
 // ReadOnlyRole is the weaker of a role and view.
 func ReadOnlyRole(role string) string {
 	if k8sRoleRank(role) > k8sRoleRank(K8sRoleView) {

@@ -55,6 +55,9 @@ type agentInstallResponse struct {
 	TeamGroups          []string `json:"team_groups"`
 	ConfirmedTeamGroups []string `json:"confirmed_team_groups"`
 	WaitingTeamGroups   []string `json:"waiting_team_groups"`
+	// ReadOnlyGroup is whether an administrator confirmed the applied agent may
+	// assert kubemg:readonly, which every package names.
+	ReadOnlyGroup bool `json:"read_only_group_confirmed"`
 }
 
 // clusterKustomize serves the rendered agent installation package for a cluster
@@ -182,6 +185,7 @@ func (s *server) agentInstallEnvelope(ctx context.Context, cluster *db.Cluster) 
 		TeamGroups:          nonNil(opts.TeamGroups),
 		ConfirmedTeamGroups: confirmed,
 		WaitingTeamGroups:   waiting,
+		ReadOnlyGroup:       cluster.AgentReadOnlyGroup,
 	}, nil
 }
 

@@ -50,6 +50,7 @@ The agent's Kubernetes manifests (ClusterRoles and bindings) can gain permission
 | 0.11.0 | **Narrowed** impersonation: only the four `kubemg:` groups, no ServiceAccount | Nothing breaks, but the agent keeps a wider grant than needed. Re-apply anyway. |
 | Alarms on an object | `kubemg-custom-resource-view`/`-edit` gain `monitoring.coreos.com/prometheusrules` (that resource only) | Creating an [alarm](../observability/alerts.md) fails with `403`; a drawer's alarm list says it cannot read them |
 | 0.18.0 | `kubemg-pod-resize`: `pods/resize` for an `edit` grant | [Resizing a pod](../clusters/actions.md#resizing-a-pod-without-restarting-it) fails with `403` for anyone below `cluster-admin` |
+| 0.18.0 | `kubemg:readonly`: nodes and storage for an administrator in read-only. Confirm the re-apply on the **Agent install** sheet | [Read-only access](../access/read-only.md) works, but shows no nodes, persistent volumes or storage classes |
 
 Re-applying is the same command as installing. Open the cluster's dashboard and choose **Agent install** (admin-only, agent-mode clusters). It re-renders the package from the stored registration token against current settings, so it carries the new agent image too, and mints a **single-use** download URL: the first fetch of either form spends it, and an unused one expires after 15 minutes.
 

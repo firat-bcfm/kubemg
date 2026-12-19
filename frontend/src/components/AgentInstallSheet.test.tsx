@@ -22,6 +22,7 @@ let confirmAnswer: () => Promise<AgentTeamGroups> = async () => ({
   team_groups: ['payments'],
   confirmed_team_groups: ['payments'],
   waiting_team_groups: [],
+  read_only_group_confirmed: true,
 })
 
 vi.mock('../api/client', () => ({
@@ -57,6 +58,7 @@ function install(over: Partial<AgentInstall> = {}): AgentInstall {
     team_groups: [],
     confirmed_team_groups: [],
     waiting_team_groups: [],
+    read_only_group_confirmed: true,
     ...over,
   }
 }
@@ -69,6 +71,7 @@ beforeEach(() => {
     team_groups: ['payments'],
     confirmed_team_groups: ['payments'],
     waiting_team_groups: [],
+    read_only_group_confirmed: true,
   })
 })
 afterEach(cleanup)
@@ -160,11 +163,11 @@ describe('AgentInstallSheet', () => {
     expect(screen.queryByText('Registration token')).toBeNull()
   })
 
-  it('shows no team groups section for a cluster no group is granted', async () => {
+  it('shows no groups section when nothing waits and no group is granted', async () => {
     render(<AgentInstallSheet cluster={cluster} onClose={() => {}} />)
 
     await waitFor(() => expect(screen.getByText('Install command')).toBeTruthy())
-    expect(screen.queryByText('Team groups')).toBeNull()
+    expect(screen.queryByText('Kubernetes groups')).toBeNull()
   })
 
   it('says a team group waits for the re-apply, and records it when confirmed', async () => {
@@ -177,9 +180,29 @@ describe('AgentInstallSheet', () => {
 
     // What is confirmed is exactly the list this package carries.
     await waitFor(() => expect(confirmed).toEqual([{ id: 7, teams: ['payments'] }]))
-    await waitFor(() => expect(screen.getByText(/^Active:/).textContent).toBe('Active: kubemg:g:payments'))
+    await waitFor(() => expect(screen.getByText(/^Active:/).textContent).toBe('Active: kubemg:g:payments, kubemg:readonly'))
     expect(screen.queryByText(/Waiting for the agent re-apply/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'I re-applied this package' })).toBeNull()
+  })
+
+  it('asks for the re-apply on a cluster with no teams while the read-only group waits', async () => {
+    answer = async () => install({ read_only_group_confirmed: false })
+    confirmAnswer = async () => ({
+      team_groups: [],
+      confirmed_team_groups: [],
+      waiting_team_groups: [],
+      read_only_group_confirmed: true,
+    })
+    render(<AgentInstallSheet cluster={cluster} onClose={() => {}} />)
+
+    await waitFor(() =>
+      expect(screen.getByText(/Waiting for the agent re-apply/).textContent).toContain(
+        'kubemg:readonly. Apply this package, then confirm. Read-only mode hides nodes meanwhile.',
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'I re-applied this package' }))
+    await waitFor(() => expect(confirmed).toEqual([{ id: 7, teams: [] }]))
+    await waitFor(() => expect(screen.queryByText('Kubernetes groups')).toBeNull())
   })
 
   it('keeps the team groups waiting when the confirmation fails', async () => {

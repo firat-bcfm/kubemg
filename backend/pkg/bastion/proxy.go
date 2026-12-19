@@ -32,6 +32,11 @@ const GroupPrefix = "kubemg:"
 // subject to hang baseline access off.
 const GroupAllUsers = GroupPrefix + "users"
 
+// GroupReadOnly is asserted beside kubemg:view for a caller whose access is
+// lowered to reading but who may see the whole cluster otherwise. The agent
+// package binds it to reading nodes and storage, which view leaves out.
+const GroupReadOnly = GroupPrefix + "readonly"
+
 // UserPrefix namespaces the Kubernetes user a KubeMG account is impersonated
 // as. It is Kubernetes' own `usernamePrefix` rule, for the same reason: a
 // username is chosen by a person or an identity provider, and the agent may
@@ -117,6 +122,8 @@ type ProxyStore interface {
 	// for the one case where the cluster shows the confirmation was wrong. See
 	// withdrawStaleGroup.
 	ForgetAgentTeamGroup(ctx context.Context, clusterID uint, name string) (bool, error)
+	// ForgetAgentReadOnlyGroup is the same for GroupReadOnly.
+	ForgetAgentReadOnlyGroup(ctx context.Context, clusterID uint) (bool, error)
 }
 
 // Proxy replays a client's Kubernetes API calls down a cluster's agent tunnel
@@ -1116,8 +1123,14 @@ func ImpersonationGroups(grant db.UserClusterAccess, cluster *db.Cluster) []stri
 	if role == "" {
 		role = db.K8sRoleView
 	}
+	groups := []string{GroupPrefix + role, GroupAllUsers}
+	// Confirmed like a team group, and for the same reason: the cluster refuses
+	// the whole call for a group its agent may not assert.
+	if grant.ReadsClusterScope() && cluster != nil && cluster.UsesAgent() && cluster.AgentReadOnlyGroup {
+		groups = append(groups, GroupReadOnly)
+	}
 	asserted, _ := TeamGroups(grant, cluster)
-	return append([]string{GroupPrefix + role, GroupAllUsers}, asserted...)
+	return append(groups, asserted...)
 }
 
 // TeamGroupPrefix namespaces a KubeMG group asserted as a Kubernetes group, so
@@ -1170,6 +1183,21 @@ func WithheldTeamGroups(grant db.UserClusterAccess, cluster *db.Cluster) []strin
 	return withheld
 }
 
+// confirmable reports whether a group is one KubeMG asserts only on an
+// administrator's word that the agent may, which is the only kind a cluster can
+// show to be wrong.
+func confirmable(group string) bool {
+	return group == GroupReadOnly || strings.HasPrefix(group, TeamGroupPrefix)
+}
+
+// groupNamed is a confirmable group as a refusal writes it.
+func groupNamed(group string) string {
+	if group == GroupReadOnly {
+		return "the group " + group
+	}
+	return "the team group " + group
+}
+
 // refusedTeamGroup recognises the API server refusing the agent a team group
 // its ClusterRole does not name, and says which group.
 //
@@ -1200,7 +1228,7 @@ func refusedTeamGroup(status int, body []byte, asserted []string) (string, bool)
 		return "", false
 	}
 	for _, group := range asserted {
-		if strings.HasPrefix(group, TeamGroupPrefix) && group == refusal.Details.Name {
+		if confirmable(group) && group == refusal.Details.Name {
 			return group, true
 		}
 	}
@@ -1215,7 +1243,7 @@ func namedTeamGroup(status int, message string, asserted []string) (string, bool
 		return "", false
 	}
 	for _, group := range asserted {
-		if strings.HasPrefix(group, TeamGroupPrefix) && strings.Contains(message, `groups "`+group+`" is forbidden`) {
+		if confirmable(group) && strings.Contains(message, `groups "`+group+`" is forbidden`) {
 			return group, true
 		}
 	}
@@ -1243,7 +1271,7 @@ func replayable(method string) bool {
 // staleExplanation is what a caller reads when the cluster refused a team group
 // its agent may not assert, in terms of the step that fixes it.
 func staleExplanation(group string) string {
-	return "the cluster refused this call because its agent may not assert the team group " + group +
+	return "the cluster refused this call because its agent may not assert " + groupNamed(group) +
 		": the re-apply was confirmed, but the agent package applied on the cluster does not name the group. " +
 		"Re-apply the package from the cluster's Agent install sheet"
 }
@@ -1252,6 +1280,12 @@ func staleExplanation(group string) string {
 // withdrawn but the call cannot be sent again on their behalf: the next attempt
 // is made without the group.
 func staleWithdrawnMessage(group string) string {
+	if group == GroupReadOnly {
+		return "the cluster refused this call because its agent may not assert " + groupNamed(group) +
+			": the agent package applied on the cluster does not name it. KubeMG has withdrawn the confirmation, " +
+			"so this call will work if you send it again, without nodes and storage. " +
+			"Re-apply the package from the cluster's Agent install sheet and confirm it to see those again"
+	}
 	return "the cluster refused this call because its agent may not assert the team group " + group +
 		": the agent package applied on the cluster does not name it. KubeMG has withdrawn the confirmation, " +
 		"so the team is waiting again and this call will work with the base role if you send it again. " +
@@ -1271,8 +1305,17 @@ func staleWithdrawnMessage(group string) string {
 // own audit row, because it changes which identities the cluster is told about,
 // like the confirmation it undoes.
 func (p *Proxy) withdrawStaleGroup(ctx context.Context, cluster *db.Cluster, group string, status int) (*db.Cluster, bool) {
-	name := strings.TrimPrefix(group, TeamGroupPrefix)
-	forgotten, err := p.store.ForgetAgentTeamGroup(ctx, cluster.ID, name)
+	next := *cluster
+	var forgotten bool
+	var err error
+	if group == GroupReadOnly {
+		next.AgentReadOnlyGroup = false
+		forgotten, err = p.store.ForgetAgentReadOnlyGroup(ctx, cluster.ID)
+	} else {
+		name := strings.TrimPrefix(group, TeamGroupPrefix)
+		next.AgentTeamGroups = db.WithoutTeamGroup(cluster.AgentTeamGroups, name)
+		forgotten, err = p.store.ForgetAgentTeamGroup(ctx, cluster.ID, name)
+	}
 	if err != nil {
 		return nil, false
 	}
@@ -1290,11 +1333,9 @@ func (p *Proxy) withdrawStaleGroup(ctx context.Context, cluster *db.Cluster, gro
 			Name:      group,
 			Status:    status,
 			Error: "withdrawn: the cluster's API server refused the agent the group " + group +
-				", so its confirmation was dropped and the team is waiting again until the package is re-applied and confirmed",
+				", so its confirmation was dropped and it is waiting again until the package is re-applied and confirmed",
 		})
 	}
-	next := *cluster
-	next.AgentTeamGroups = db.WithoutTeamGroup(cluster.AgentTeamGroups, name)
 	return &next, true
 }
 
@@ -1304,7 +1345,7 @@ func (p *Proxy) withdrawStaleGroup(ctx context.Context, cluster *db.Cluster, gro
 func (p *Proxy) recordRefusedAttempt(ctx context.Context, event Event, status int, group string) {
 	event.Status = status
 	event.Duration = time.Since(event.At)
-	event.Error = "the cluster refused the team group " + group + "; the confirmation was withdrawn and the call asked again without it"
+	event.Error = "the cluster refused " + groupNamed(group) + "; the confirmation was withdrawn and the call asked again without it"
 	p.auditor.Record(ctx, event)
 }
 

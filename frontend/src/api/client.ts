@@ -705,14 +705,15 @@ export async function fetchAgentInstall(clusterId: number): Promise<AgentInstall
 }
 
 /** confirmAgentTeamGroups records that the agent package naming these team
-    groups is applied on the cluster, so KubeMG starts asserting them. */
+    groups, and kubemg:readonly, is applied on the cluster, so KubeMG starts
+    asserting them. */
 export async function confirmAgentTeamGroups(
   clusterId: number,
   teamGroups: string[],
 ): Promise<AgentTeamGroups> {
   const { data } = await http.post<AgentTeamGroups>(
     `/clusters/${clusterId}/agent-team-groups/confirm`,
-    { team_groups: teamGroups },
+    { team_groups: teamGroups, read_only_group: true },
   )
   return data
 }

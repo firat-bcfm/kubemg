@@ -60,6 +60,77 @@ func impersonatorRulesFor(t *testing.T, teams []string) []policyRule {
 	return nil
 }
 
+// readOnlyAdmin is the grant of an administrator whose access is lowered to
+// reading.
+func readOnlyAdmin() db.UserClusterAccess {
+	return db.UserClusterAccess{
+		K8sRole:  db.K8sRoleView,
+		ReadOnly: &db.ReadOnlyLimit{Mode: true, HeldRole: db.K8sRoleClusterAdmin, TeamsWithheld: true},
+	}
+}
+
+// What kubemg:readonly is bound to, word for word: only reads, every resource
+// by name, and nothing in it that reaches a Secret or the kubelet.
+func TestReadOnlyRoleIsTheFourReads(t *testing.T) {
+	files, err := agentpkg.Render(agentpkg.Options{
+		BastionURL: "https://kubemg.example.com/", ClusterToken: "kmg_test-token",
+	})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	var rules []policyRule
+	bound := false
+	for _, doc := range strings.Split(files["rbac.yaml"], "\n---") {
+		var object struct {
+			Kind     string `json:"kind"`
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Rules   []policyRule `json:"rules"`
+			RoleRef struct {
+				Name string `json:"name"`
+			} `json:"roleRef"`
+			Subjects []struct {
+				Kind string `json:"kind"`
+				Name string `json:"name"`
+			} `json:"subjects"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &object); err != nil {
+			t.Fatalf("rbac.yaml does not parse: %v", err)
+		}
+		for _, subject := range object.Subjects {
+			if subject.Name != bastion.GroupReadOnly {
+				continue
+			}
+			if bound || object.Kind != "ClusterRoleBinding" || object.RoleRef.Name != "kubemg-readonly" || subject.Kind != "Group" {
+				t.Fatalf("%s is bound by %s %s to %s", subject.Name, object.Kind, object.Metadata.Name, object.RoleRef.Name)
+			}
+			bound = true
+		}
+		if object.Kind == "ClusterRole" && object.Metadata.Name == "kubemg-readonly" {
+			rules = object.Rules
+		}
+	}
+	if !bound {
+		t.Fatal("kubemg:readonly is bound to nothing")
+	}
+	var got []string
+	for _, rule := range rules {
+		if !slices.Equal(rule.Verbs, []string{"get", "list", "watch"}) {
+			t.Fatalf("verbs = %v, want only reads", rule.Verbs)
+		}
+		for _, group := range rule.APIGroups {
+			for _, resource := range rule.Resources {
+				got = append(got, group+"/"+resource)
+			}
+		}
+	}
+	want := []string{"/nodes", "/persistentvolumes", "metrics.k8s.io/nodes", "storage.k8s.io/storageclasses"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("kubemg-readonly reads %v, want exactly %v", got, want)
+	}
+}
+
 // The agent may impersonate any user — usernames cannot be enumerated — but
 // only the groups KubeMG actually asserts, and never a ServiceAccount. An
 // unrestricted group grant is what let `Impersonate-Group: system:masters`
@@ -73,6 +144,10 @@ func TestImpersonatorIsNarrowedToKubeMGGroups(t *testing.T) {
 			}
 		}
 	}
+
+	asserted = append(asserted, bastion.ImpersonationGroups(readOnlyAdmin(), &db.Cluster{
+		ConnectionMode: db.ModeAgent, AgentReadOnlyGroup: true,
+	})[2:]...)
 
 	var groupsGranted []string
 	for _, rule := range impersonatorRules(t) {
@@ -118,10 +193,10 @@ func impersonableGroups(t *testing.T, rules []policyRule) []string {
 	return out
 }
 
-// A package rendered for a cluster with team grants lists exactly the four
+// A package rendered for a cluster with team grants lists exactly the
 // fixed groups and each team, by name: no wildcard, no prefix, nothing else.
 func TestImpersonatorListsTheClustersTeamsByName(t *testing.T) {
-	fixed := []string{"kubemg:view", "kubemg:edit", "kubemg:cluster-admin", "kubemg:users"}
+	fixed := []string{"kubemg:view", "kubemg:edit", "kubemg:cluster-admin", "kubemg:users", "kubemg:readonly"}
 	for _, tc := range []struct {
 		teams []string
 		want  []string

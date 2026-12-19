@@ -10,7 +10,7 @@ page starts from the incident.
 In agent mode kubemg keeps no Kubernetes credential in its database, but that is
 not the whole picture. The agent in every cluster may **impersonate**, and
 forwards whatever the bastion sends down the tunnel. Its grant is as narrow as
-Kubernetes allows: only kubemg's four groups, never `system:masters` or a
+Kubernetes allows: only kubemg's five groups, never `system:masters` or a
 ServiceAccount. But one of those groups, `kubemg:cluster-admin`, is bound to
 `cluster-admin`, and the user name can be anything.
 
@@ -29,7 +29,7 @@ re-checking it on every call.
     grant itself that access. Products differ in how much runs inside the
     cluster, how narrow the grant is, and how much of the central point's work
     is written down where it cannot erase it. For kubemg: one small Deployment
-    with no controllers and no CRDs, a grant limited to four named groups, and
+    with no controllers and no CRDs, a grant limited to five named groups, and
     an audit trail that can be [forwarded off the host](../audit/trail.md) as
     it is written.
 

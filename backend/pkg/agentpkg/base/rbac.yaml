@@ -9,7 +9,7 @@ metadata:
 # is decided by the bindings below and by the cluster's own RBAC — the agent
 # never gets a standing grant over your workloads.
 #
-# The groups are named, not open: KubeMG only ever asserts the four kubemg:
+# The groups are named, not open: KubeMG only ever asserts the five kubemg:
 # groups below and kubemg:g:<group> for a KubeMG group granted this cluster,
 # so the agent cannot be made to claim system:masters or any group the
 # cluster already trusts. A team group is named here too: the package the
@@ -31,7 +31,7 @@ rules:
   - apiGroups: [""]
     resources: ["groups"]
     verbs: ["impersonate"]
-    resourceNames: ["kubemg:view", "kubemg:edit", "kubemg:cluster-admin", "kubemg:users"]
+    resourceNames: ["kubemg:view", "kubemg:edit", "kubemg:cluster-admin", "kubemg:users", "kubemg:readonly"]
   # Read the API server version for the handshake, so KubeMG can show the
   # cluster's Kubernetes version without a second connection.
   - nonResourceURLs: ["/version", "/version/"]
@@ -228,6 +228,42 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: kubemg:edit
+---
+# What an administrator in read-only mode still needs to look at. The mode lowers
+# a call to "view", and the built-in view role has no nodes and no storage, so an
+# investigation stops at the first full node. KubeMG asserts this group beside
+# kubemg:view, only for somebody whose own role is cluster-admin, and only once
+# an administrator confirmed that this package is applied.
+#
+# The resources are named one by one and every verb is a read. `nodes` does not
+# include nodes/proxy, which reaches the kubelet, and Secrets must never be here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubemg-readonly
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubemg-readonly
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubemg-readonly
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: kubemg:readonly
 ---
 # Every proxied call also carries kubemg:users. Discovery is what kubectl needs
 # before it can resolve a single resource, so grant it here rather than leaving

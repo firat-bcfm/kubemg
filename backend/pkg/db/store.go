@@ -238,8 +238,10 @@ func (s *Store) TeamGroupsForCluster(ctx context.Context, clusterID uint) ([]str
 }
 
 // ConfirmAgentTeamGroups records the team group names an administrator
-// confirmed the cluster's applied agent package allows.
-func (s *Store) ConfirmAgentTeamGroups(ctx context.Context, clusterID uint, names []string) error {
+// confirmed the cluster's applied agent package allows, and with readOnlyGroup
+// that it allows `kubemg:readonly` too. Without it that confirmation is left as
+// it is: a console from before the group does not mention it.
+func (s *Store) ConfirmAgentTeamGroups(ctx context.Context, clusterID uint, names []string, readOnlyGroup bool) error {
 	// Under the same row lock a withdrawal takes (forgetAgentTeamGroup), so the
 	// two are applied one after the other and neither is lost to the other.
 	return s.gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -252,8 +254,11 @@ func (s *Store) ConfirmAgentTeamGroups(ctx context.Context, clusterID uint, name
 		if err != nil {
 			return fmt.Errorf("confirm agent team groups: %w", err)
 		}
-		if err := tx.Model(&Cluster{}).Where("id = ?", clusterID).
-			Update("agent_team_groups", JoinNamespaces(names)).Error; err != nil {
+		columns := map[string]any{"agent_team_groups": JoinNamespaces(names)}
+		if readOnlyGroup {
+			columns["agent_read_only_group"] = true
+		}
+		if err := tx.Model(&Cluster{}).Where("id = ?", clusterID).Updates(columns).Error; err != nil {
 			return fmt.Errorf("confirm agent team groups: %w", err)
 		}
 		// From here a RoleBinding may exist for these names, so they are fixed,

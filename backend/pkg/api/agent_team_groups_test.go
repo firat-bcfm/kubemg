@@ -119,6 +119,42 @@ func TestConfirmAgentTeamGroups(t *testing.T) {
 	}
 }
 
+// kubemg:readonly is in every package, waits like a team group does, and is
+// confirmed only when the request says so. A console from before the group sends
+// no such field, and that must neither confirm it nor take it back.
+func TestConfirmAgentReadOnlyGroup(t *testing.T) {
+	auditor := &recordingAuditor{}
+	env := newTestEnvWith(t, func(o *Options) { o.Auditor = auditor })
+	admin := env.store.addUser("admin", "pw", db.RoleAdmin)
+	cluster := env.store.addAgentCluster("edge-us", db.EnvProd, "kmg_install-token")
+	confirm := func(body map[string]any) agentTeamGroupsResponse {
+		rec := env.do(t, http.MethodPost, "/api/v1/clusters/"+itoa(cluster.ID)+"/agent-team-groups/confirm",
+			env.tokenFor(t, admin), body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected %d, got %d (%s)", http.StatusOK, rec.Code, rec.Body.String())
+		}
+		return decode[agentTeamGroupsResponse](t, rec)
+	}
+
+	install := mintInstall(t, env, admin, cluster.ID)
+	if install.ReadOnlyGroup || !strings.Contains(install.Files["rbac.yaml"], `"kubemg:readonly"`) {
+		t.Fatal("the package must name the group while its confirmation waits")
+	}
+	if confirm(map[string]any{"team_groups": []string{}}).ReadOnlyGroup {
+		t.Fatal("a request that does not mention the group confirmed it")
+	}
+	if !confirm(map[string]any{"team_groups": []string{}, "read_only_group": true}).ReadOnlyGroup {
+		t.Fatal("the group was not confirmed")
+	}
+	events := auditor.all()
+	if last := events[len(events)-1]; last.Verb != bastion.VerbAgentTeamGroups || last.Name != "kubemg:readonly" || last.Username != "admin" {
+		t.Fatalf("unexpected record: %+v", last)
+	}
+	if !confirm(map[string]any{"team_groups": []string{}}).ReadOnlyGroup || !mintInstall(t, env, admin, cluster.ID).ReadOnlyGroup {
+		t.Fatal("a request that does not mention the group took the confirmation back")
+	}
+}
+
 func TestConfirmAgentTeamGroupsRefusals(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.store.addUser("admin", "pw", db.RoleAdmin)

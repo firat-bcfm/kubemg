@@ -89,7 +89,7 @@ A static binary of about 7–10 MB with a single dependency (`gorilla/websocket`
 
 | Object | What it grants | Bound to |
 |---|---|---|
-| `kubemg-agent-impersonator` | `impersonate` on users, and on the four groups `kubemg:view`, `kubemg:edit`, `kubemg:cluster-admin`, `kubemg:users` plus `kubemg:g:<kubernetes-name>` for each [team](#team-groups) granted this cluster, by name; `get` on `/version` | the agent's ServiceAccount |
+| `kubemg-agent-impersonator` | `impersonate` on users, and on the five groups `kubemg:view`, `kubemg:edit`, `kubemg:cluster-admin`, `kubemg:users`, `kubemg:readonly` plus `kubemg:g:<kubernetes-name>` for each [team](#team-groups) granted this cluster, by name; `get` on `/version` | the agent's ServiceAccount |
 | `kubemg-view` → built-in `view` | read-only access | group `kubemg:view` |
 | `kubemg-edit` → built-in `edit` | read/write, no RBAC or quota | group `kubemg:edit` |
 | `kubemg-cluster-admin` → built-in `cluster-admin` | full control | group `kubemg:cluster-admin` |
@@ -97,6 +97,7 @@ A static binary of about 7–10 MB with a single dependency (`gorilla/websocket`
 | `kubemg-custom-resource-view` | `get`/`list`/`watch` on Gateway API and the five Istio API groups | group `kubemg:users` |
 | `kubemg-custom-resource-edit` | `create`/`update`/`patch`/`delete`/`deletecollection` on the same groups | group `kubemg:edit` |
 | `kubemg-pod-resize` | `get`/`update`/`patch` on `pods/resize`, which the built-in `edit` role leaves out | group `kubemg:edit` |
+| `kubemg-readonly` | `get`/`list`/`watch` on nodes, node metrics, persistent volumes and storage classes | group `kubemg:readonly`, see [below](#the-read-only-group) |
 | `kubemg-users-discovery` → built-in `system:discovery` | lets `kubectl api-resources` resolve | group `kubemg:users` |
 
 The agent holds almost nothing itself: its only privilege is to *impersonate*. What a caller may do is decided by these bindings and the cluster's own RBAC. Groups are named one by one, so the agent cannot claim `system:masters`, and ServiceAccounts are absent entirely. Users cannot be listed that way, so every account is impersonated as `kubemg:u:<username>`; see [Why the username is prefixed](../access/model.md#why-the-username-is-prefixed).
@@ -104,13 +105,19 @@ The agent holds almost nothing itself: its only privilege is to *impersonate*. W
 ??? info "Why custom-resource access is enumerated, never wildcarded"
     The built-in `view`, `edit` and `cluster-admin` roles cover only the API groups Kubernetes ships. Without `kubemg-crd-discovery` Explore cannot read which CRDs exist, and without the custom-resource roles a `view` grant cannot read Gateway API or Istio objects. A wildcard `apiGroups: ["*"]` would include the core group, where Secrets live, and hand every user every secret. To let Explore browse another operator's CRDs (Strimzi, Debezium, an in-house CRD), add its API group to `kubemg-custom-resource-view` and `-edit` and re-apply.
 
+### The read-only group
+
+[Read-only access](../access/read-only.md) lowers a call to `view`, and `view` covers no nodes and no storage. For somebody whose own role is `cluster-admin` over the whole cluster, kubemg adds the group `kubemg:readonly`, so an investigation can still reach them. Nobody else is put in it: it never shows a person something they could not see without the limit.
+
+An agent installed before the group existed must be re-applied once; the [upgrade page](../install/upgrading.md#when-agents-must-re-apply-their-manifests) says from which release. The steps are those for a team group below. Until **I re-applied this package** is clicked, kubemg leaves the group off and read-only access on that cluster shows no nodes. Everything else about it works. A confirmation that turns out to be wrong is withdrawn the same way too.
+
 ### Team groups
 
-A kubemg group with a grant on this cluster is asserted to it as `kubemg:g:<kubernetes-name>` (see [Team groups](../access/model.md#team-groups)). RBAC's `resourceNames` has no prefix match, so the package kubemg renders for a cluster names each of its teams in `kubemg-agent-impersonator`, after the four fixed groups. Nothing else in the package changes.
+A kubemg group with a grant on this cluster is asserted to it as `kubemg:g:<kubernetes-name>` (see [Team groups](../access/model.md#team-groups)). RBAC's `resourceNames` has no prefix match, so the package kubemg renders for a cluster names each of its teams in `kubemg-agent-impersonator`, after the fixed groups. Nothing else in the package changes.
 
 When a group gets its **first** grant on a cluster, that cluster's agent package must be re-applied:
 
-1. Open **the cluster's dashboard → Agent install**. The **Team groups** section lists the groups this package allows and marks the new one as *waiting for the agent re-apply*.
+1. Open **the cluster's dashboard → Agent install**. The **Kubernetes groups** section lists the groups this package allows and marks the new one as *waiting for the agent re-apply*.
 2. Apply the package as usual. Updating a ClusterRole takes effect at once and does not restart the agent.
 3. Click **I re-applied this package**. kubemg records the groups this package listed, writes an `agent-team-groups` audit record, and starts asserting them.
 

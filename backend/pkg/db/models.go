@@ -393,6 +393,11 @@ type Cluster struct {
 	// re-apply would lock every member of that team out of the cluster. Only
 	// names on this list are asserted; the rest wait, visibly.
 	AgentTeamGroups string `gorm:"type:text" json:"-"`
+	// AgentReadOnlyGroup is the same confirmation for `kubemg:readonly`, the
+	// group that keeps nodes and storage visible to an administrator who is
+	// reading only. A column of its own and not a name in the list above: that
+	// list is names an administrator gave their own groups.
+	AgentReadOnlyGroup bool `gorm:"not null;default:false" json:"-"`
 }
 
 // AgentTeamGroupList splits the confirmed team group names.

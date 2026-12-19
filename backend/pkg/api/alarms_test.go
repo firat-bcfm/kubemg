@@ -415,7 +415,7 @@ func TestAlarmRuleCanNameTheTeamGroupConfirmation(t *testing.T) {
 		Path:    "/api/v1/clusters/3/agent-team-groups",
 		Status:  http.StatusForbidden,
 	}, false)
-	if !strings.Contains(withdrawn, "KubeMG withdrew the confirmation") || strings.Contains(withdrawn, "confirmed the team groups") ||
+	if !strings.Contains(withdrawn, "KubeMG withdrew the confirmation") || strings.Contains(withdrawn, "confirmed the groups") ||
 		!strings.Contains(withdrawn, "kubemg:g:payments") || !strings.Contains(withdrawn, "prod-eu") {
 		t.Fatalf("unexpected withdrawal alarm message: %q", withdrawn)
 	}
