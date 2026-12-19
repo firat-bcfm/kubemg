@@ -24,6 +24,11 @@ describe('the CLI commands', () => {
     expect(screen.getByText('kubemg update-kubeconfig edge-us')).toBeTruthy()
   })
 
+  it('quote a cluster name a shell would read into', async () => {
+    await draw({ serverURL: 'https://kubemg.example.com', cluster: 'edge; id', readOnly: true })
+    expect(screen.getByText("kubemg update-kubeconfig 'edge; id' --read-only")).toBeTruthy()
+  })
+
   it('without a cluster, run the command that asks which ones to add', async () => {
     await draw({ serverURL: 'https://kubemg.example.com' })
     expect(screen.getByText('kubemg update-kubeconfig')).toBeTruthy()

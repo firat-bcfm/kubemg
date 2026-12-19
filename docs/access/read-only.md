@@ -59,7 +59,7 @@ A server older than this feature does not know the request and would answer with
 
 ## Read-only mode
 
-Open **Read-only mode** on the card with your name, at the bottom of the sidebar. Choose for how long and which clusters, and **Turn on**. From a terminal:
+Open the card with your name, at the bottom of the sidebar, and choose **Read-only mode**. Choose for how long and which clusters, and **Turn on**. From a terminal:
 
 ```bash
 kubemg readonly --for 4h                        # production clusters

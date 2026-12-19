@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { fetchCLIDownloads } from '../api/client'
 import type { CLIDownloads } from '../api/types'
+import { shellQuote } from '../lib/shellQuote'
 import { CodeBlock } from './primitives'
 
 const CLI_RELEASES_URL = 'https://github.com/kubemg/kubemg/releases'
@@ -115,7 +116,7 @@ export function CliCommands({
       {cluster ? (
         <CodeBlock
           label="Add the cluster to your kubeconfig"
-          value={`kubemg update-kubeconfig ${cluster}${readOnly ? ' --read-only' : ''}`}
+          value={`kubemg update-kubeconfig ${shellQuote(cluster)}${readOnly ? ' --read-only' : ''}`}
           wrap
         />
       ) : (

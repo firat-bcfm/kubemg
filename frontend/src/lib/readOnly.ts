@@ -1,4 +1,5 @@
 import type { ReadOnlyMode, ReadOnlyScope } from '../api/types'
+import { shellQuote } from './shellQuote'
 import { formatClock } from './time'
 
 /** How long the mode may be asked for. `off` is until it is turned off. */
@@ -56,13 +57,7 @@ export function canExtend(mode: ReadOnlyMode): boolean {
   return Boolean(mode.until) || mode.scope !== 'all'
 }
 
-/**
- * The line that starts an assistant on a downloaded read-only file and nothing
- * else. The file's name carries a cluster's and a person's, neither of which is
- * ours to trust in a shell.
- */
+/** The line that starts an assistant on a downloaded read-only file and nothing else. */
 export function assistantCommand(filename: string): string {
-  const path = `./${filename}`
-  const quoted = /^[\w./@%+=:,-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`
-  return `KUBECONFIG=${quoted} claude`
+  return `KUBECONFIG=${shellQuote(`./${filename}`)} claude`
 }
