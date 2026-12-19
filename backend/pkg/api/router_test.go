@@ -143,6 +143,8 @@ type fakeStore struct {
 	now func() time.Time
 	// smtp stands in for smtp_configs; see password_policy_test.go.
 	smtp *db.SMTPConfig
+	// aiModel stands in for ai_model_configs; see ai_model_test.go.
+	aiModel *db.AIModelConfig
 }
 
 func newFakeStore() *fakeStore {

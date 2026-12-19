@@ -61,6 +61,7 @@ export const adminPages = {
   ),
   HelmSettings: lazyPage(() => import('./settings/HelmSettings').then((m) => m.HelmSettings)),
   SsoSettings: lazyPage(() => import('./settings/SsoSettings').then((m) => m.SsoSettings)),
+  AISettings: lazyPage(() => import('./settings/AISettings').then((m) => m.AISettings)),
   EmailSettings: lazyPage(() => import('./settings/EmailSettings').then((m) => m.EmailSettings)),
   BrandingSettings: lazyPage(() =>
     import('./settings/BrandingSettings').then((m) => m.BrandingSettings),

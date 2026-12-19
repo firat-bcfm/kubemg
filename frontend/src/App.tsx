@@ -52,6 +52,7 @@ const {
   ClusterManagement,
   ClusterWizard,
   DeploymentSettings,
+  AISettings,
   EmailSettings,
   GeneralSettings,
   GroupManagement,
@@ -744,6 +745,14 @@ export default function App() {
               element={
                 <RequireAuth adminOnly>
                   <SsoSettings />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/admin/settings/ai"
+              element={
+                <RequireAuth adminOnly>
+                  <AISettings />
                 </RequireAuth>
               }
             />

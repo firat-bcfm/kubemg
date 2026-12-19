@@ -75,6 +75,8 @@ import type {
   NewMachineToken,
   PasswordChange,
   PasswordChangeResult,
+  AIModel,
+  AIModelInput,
   SMTPRelay,
   SMTPRelayInput,
   ProfileUpdate,
@@ -550,6 +552,34 @@ export async function deleteSMTPRelay(): Promise<void> {
 export async function testSMTPRelay(to?: string): Promise<{ sent: boolean; to: string }> {
   const { data } = await http.post<{ sent: boolean; to: string }>('/settings/smtp/test', to ? { to } : {})
   return data
+}
+
+export async function fetchAIModel(): Promise<AIModel> {
+  const { data } = await http.get<AIModel>('/settings/ai')
+  return data
+}
+
+export async function saveAIModel(body: AIModelInput): Promise<AIModel> {
+  const { data } = await http.put<AIModel>('/settings/ai', body)
+  return data
+}
+
+export async function deleteAIModel(): Promise<void> {
+  await http.delete('/settings/ai')
+}
+
+/** Asks the stored model to call a tool; `said` is what it made of the answer. */
+export async function testAIModel(): Promise<{ model: string; said: string }> {
+  const { data } = await http.post<{ model: string; said: string }>('/settings/ai/test')
+  return data
+}
+
+/** The save was refused only because the address is not encrypted. */
+export function isPlainHTTPRefusal(error: unknown): boolean {
+  return (
+    axios.isAxiosError(error) &&
+    (error.response?.data as { code?: string } | undefined)?.code === 'plain_http'
+  )
 }
 
 export async function fetchMe(): Promise<User> {

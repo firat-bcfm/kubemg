@@ -152,6 +152,7 @@ var secretModels = []any{
 	&SSOProviderConfig{},
 	&MFAFactor{},
 	&SMTPConfig{},
+	&AIModelConfig{},
 }
 
 // SecretColumn is one credential column, addressed by table and primary key.

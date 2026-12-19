@@ -278,6 +278,16 @@ Branding differs from a setting in three ways:
 An omitted field is left alone and a field sent empty is cleared - the same
 convention the settings routes use.
 
+## Mail relay and AI model (also separate)
+
+Both hold a credential, so each has a page, a route and an encrypted row of its
+own rather than a key among the settings above.
+
+| In the console | Route | See |
+|---|---|---|
+| **Settings → Email** | `/api/v1/settings/smtp` | [Password expiry](../access/password-expiry.md#email-reminders) |
+| **Settings → AI model** | `/api/v1/settings/ai` | [The assistant's model](../observability/ai-model.md) |
+
 ## Deployment posture (read-only, not a setting)
 
 `GET /api/v1/settings/deployment` (admin only) reports facts about the running

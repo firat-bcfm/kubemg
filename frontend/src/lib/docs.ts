@@ -61,6 +61,10 @@ export const DOCS = {
     readOnly: 'access/read-only.md',
     assistants: 'access/assistants.md',
   },
+  ai: {
+    model: 'observability/ai-model.md',
+    providers: 'observability/ai-model.md#addresses-and-model-names',
+  },
   deployment: {
     page: 'reference/settings.md#deployment-posture-read-only-not-a-setting',
     checks: {
