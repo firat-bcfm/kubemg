@@ -98,3 +98,28 @@ func TestTheExtensionStartsTheBridge(t *testing.T) {
 		t.Errorf("the address is asked for and not used: %s", body)
 	}
 }
+
+// The registry refuses a longer description, and a client refuses a file whose
+// hash is not the one listed.
+func TestTheListingNamesTheFileItWasMadeFrom(t *testing.T) {
+	body, err := serverJSON("1.2.3", "kubemg_1.2.3.mcpb", []byte("packed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listing struct {
+		Description string
+		Version     string
+		Packages    []struct{ Identifier, FileSha256 string }
+	}
+	if err := json.Unmarshal(body, &listing); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(listing.Description); n == 0 || n > 100 {
+		t.Errorf("a description of %d characters", n)
+	}
+	one := listing.Packages[0]
+	if one.Identifier != "https://github.com/kubemg/kubemg/releases/download/v1.2.3/kubemg_1.2.3.mcpb" ||
+		one.FileSha256 != "88cb8a087b6e8cebfc9ae5602f5a2159a6bcf923e7f2c56809bcda6cad1727a7" {
+		t.Errorf("listing = %s", body)
+	}
+}
