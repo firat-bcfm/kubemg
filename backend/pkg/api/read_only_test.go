@@ -346,7 +346,7 @@ func TestTurningReadOnlyModeOnCountsWhatStaysOpen(t *testing.T) {
 	}
 	token := env.tokenFor(t, dana)
 	for scope, want := range map[string]int{"production": 2, "all": 3} {
-		dana.ReadOnlyScope = ""
+		dana.ReadOnlyUntil, dana.ReadOnlyScope = nil, ""
 		got := decode[readOnlyResponse](t, env.do(t, http.MethodPost, readOnlyPath, token, map[string]any{"hours": 1, "scope": scope}))
 		if got.OpenSessions != want {
 			t.Errorf("%s: %d open sessions, want %d", scope, got.OpenSessions, want)
