@@ -4,8 +4,10 @@ import { Check, Copy, Download } from 'lucide-react'
 import { errorMessage, fetchKubeconfigPolicy, generateKubeconfig } from '../api/client'
 import type { Cluster, Kubeconfig, KubeconfigPolicy } from '../api/types'
 import { formatClock, formatDuration, formatInstant, formatTTL, useCountdown } from '../lib/time'
+import { assistantCommand } from '../lib/readOnly'
 import {
   Button,
+  CodeBlock,
   DetailList,
   Disclosure,
   Field,
@@ -57,6 +59,8 @@ export function KubeconfigDrawer({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [cliOpen, setCliOpen] = useState(false)
+  const [access, setAccess] = useState<Access>('full')
+  const readOnly = cluster.connection_mode === 'agent' && access === 'read-only'
 
   // How long a credential may live is an install-wide policy, so the sheet asks
   // rather than assuming. A failure leaves the default ladder in place: the
@@ -94,7 +98,9 @@ export function KubeconfigDrawer({
         <Notice tone="info">
           Agent-mode clusters use the kubemg CLI only. One sign-in lasts {policy.cli_session_max_hours ?? 12} hours.
         </Notice>
+        <AccessChoice cluster={cluster} value={access} onChange={setAccess} />
         <CliCommands
+          readOnly={readOnly}
           serverURL={policy.server_url ?? ''}
           cluster={cluster.name}
           fingerprints={policy.tls_fingerprints}
@@ -109,7 +115,7 @@ export function KubeconfigDrawer({
     setBusy(true)
     setError(null)
     try {
-      setIssued(await generateKubeconfig(cluster.id, Number(ttl), namespace.trim()))
+      setIssued(await generateKubeconfig(cluster.id, Number(ttl), namespace.trim(), readOnly))
     } catch (err) {
       setIssued(null)
       setError(errorMessage(err, 'Could not generate a kubeconfig.'))
@@ -154,6 +160,10 @@ export function KubeconfigDrawer({
         ) : null}
       </div>
 
+      {cluster.connection_mode === 'agent' ? (
+        <AccessChoice cluster={cluster} value={access} onChange={setAccess} />
+      ) : null}
+
       <Field
         label="Namespace"
         htmlFor="namespace"
@@ -193,6 +203,7 @@ export function KubeconfigDrawer({
           onOpenChange={setCliOpen}
         >
           <CliCommands
+            readOnly={readOnly}
             serverURL={policy?.server_url ?? ''}
             cluster={cluster.name}
             fingerprints={policy?.tls_fingerprints}
@@ -201,6 +212,38 @@ export function KubeconfigDrawer({
         </Disclosure>
       ) : null}
     </Sheet>
+  )
+}
+
+type Access = 'full' | 'read-only'
+
+/** What the credential may do. Agent mode only: nothing stands in front of a
+    token a direct-mode cluster mints, so nothing could hold it to reading. */
+function AccessChoice({
+  cluster,
+  value,
+  onChange,
+}: {
+  cluster: Cluster
+  value: Access
+  onChange: (next: Access) => void
+}) {
+  return (
+    <div className="flex flex-col items-start gap-1.5">
+      <span className="label">Access</span>
+      <Segmented
+        ariaLabel="Access"
+        value={value}
+        onChange={onChange}
+        options={[
+          { value: 'full', label: 'Full' },
+          { value: 'read-only', label: 'Read-only' },
+        ]}
+      />
+      {cluster.environment === 'prod' && value === 'full' ? (
+        <p className="text-meta text-muted">Giving this to an AI assistant? Choose Read-only.</p>
+      ) : null}
+    </div>
   )
 }
 
@@ -306,6 +349,8 @@ function IssuedCredential({ issued }: { issued: Kubeconfig }) {
       </div>
 
       {copyError ? <Notice tone="error">{copyError}</Notice> : null}
+
+      {issued.read_only ? <CodeBlock value={assistantCommand(issued.filename)} wrap /> : null}
 
       {/* A kubeconfig is read to check one field — which server, which user —
           before it is saved, so it gets the manifest surface rather than a plain

@@ -6,6 +6,7 @@ import {
   Bot,
   ChevronsUpDown,
   CircleUserRound,
+  Eye,
   FileKey,
   Gauge,
   KeyRound,
@@ -60,6 +61,9 @@ import { vulnRailDot } from '../lib/vulnFindings'
 import { ClusterMenu } from './ClusterMenu'
 import { ClusterTree } from './ClusterTree'
 import { AccountCard } from './AccountCard'
+import { ReadOnlySheet } from './ReadOnlySheet'
+import { readOnlyLabel } from '../lib/readOnly'
+import { useReadOnlyMode } from '../lib/useReadOnlyMode'
 import { PAGE_COLUMN, pageWidth } from '../lib/pageWidth'
 import { AppFooter } from './AppFooter'
 import { CommandPalette } from './CommandPalette'
@@ -329,6 +333,8 @@ export function Deck({ children }: { children: ReactNode }) {
 
   const [navOpen, setNavOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [readOnlyOpen, setReadOnlyOpen] = useState(false)
+  const readOnly = useReadOnlyMode()
   const [collapsed, setCollapsed] = useState(storedPanelCollapsed)
 
   const isAdmin = user?.role === 'admin'
@@ -561,6 +567,7 @@ export function Deck({ children }: { children: ReactNode }) {
                 to: returnCluster ? clusterHref(returnCluster) : '/',
                 label: returnCluster ? `Back to ${returnCluster.name}` : 'Back to the fleet',
               }}
+              onReadOnly={() => setReadOnlyOpen(true)}
             />
           </aside>
         ) : null}
@@ -578,6 +585,10 @@ export function Deck({ children }: { children: ReactNode }) {
           username={user?.username ?? ''}
           role={user?.role ?? ''}
           onSignOut={signOut}
+          onReadOnly={() => {
+            setNavOpen(false)
+            setReadOnlyOpen(true)
+          }}
           onClose={() => setNavOpen(false)}
         />
       ) : null}
@@ -624,6 +635,19 @@ export function Deck({ children }: { children: ReactNode }) {
 
             <span className="hidden flex-1 sm:block" />
 
+            {/* Said on every page while it is on, and the way to end it. */}
+            {readOnly.mode ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setReadOnlyOpen(true)}
+                className="h-10 shrink-0"
+              >
+                <Eye aria-hidden="true" className="size-4 text-warn" />
+                <span className="max-sm:sr-only">{readOnlyLabel(readOnly.mode)}</span>
+              </Button>
+            ) : null}
+
             {/* A shell is not a page you browse to — it is a thing you reach
                 for mid-question, from whatever page raised the question. So it
                 is one control in the header that opens a dock over the page,
@@ -664,6 +688,10 @@ export function Deck({ children }: { children: ReactNode }) {
             this is and where its manual is. See AppFooter. */}
         <AppFooter width={width} />
       </div>
+
+      {readOnlyOpen ? (
+        <ReadOnlySheet mode={readOnly.mode} onChange={readOnly.adopt} onClose={() => setReadOnlyOpen(false)} />
+      ) : null}
 
       <CommandPalette
         open={paletteOpen}
@@ -948,6 +976,7 @@ function MobileNav({
   username,
   role,
   onSignOut,
+  onReadOnly,
   onClose,
 }: {
   clusters: Cluster[]
@@ -958,6 +987,7 @@ function MobileNav({
   username: string
   role: string
   onSignOut: () => void
+  onReadOnly: () => void
   onClose: () => void
 }) {
   useEffect(() => {
@@ -1019,6 +1049,12 @@ function MobileNav({
                   <FileKey aria-hidden="true" className="size-4 shrink-0" />
                   My credentials
                 </NavLink>
+              </li>
+              <li>
+                <button type="button" onClick={onReadOnly} className={`${RAIL_LINK} w-full cursor-pointer`}>
+                  <Eye aria-hidden="true" className="size-4 shrink-0" />
+                  Read-only mode
+                </button>
               </li>
             </ul>
           </div>

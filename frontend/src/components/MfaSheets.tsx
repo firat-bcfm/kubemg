@@ -1,22 +1,14 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { KeyRound } from 'lucide-react'
-import { beginKeyCheck, errorMessage, regenerateRecoveryCodes, removeMFAFactor } from '../api/client'
+import { regenerateRecoveryCodes, removeMFAFactor } from '../api/client'
 import type { FactorProof, MFAFactor, MFAStatus } from '../api/types'
 import { keyCanProve } from '../lib/mfa'
-import { keyErrorText, signWithKey, webauthnSupported } from '../lib/webauthn'
+import { proofFailure, proveWithKey } from '../lib/factorProof'
+import { webauthnSupported } from '../lib/webauthn'
 import { FactorKindChoice, MfaEnrollBody, RecoveryCodes } from './MfaSteps'
 import type { FactorKind } from './MfaSteps'
 import { Button, Field, Notice, Sheet, TextInput } from './primitives'
-
-/** Asks one of the account's keys to sign, on the session, for a change to the factors. */
-async function proveWithKey(): Promise<FactorProof> {
-  return { webauthn: await signWithKey(await beginKeyCheck()) }
-}
-
-function proofFailure(err: unknown, fallback: string): string {
-  return keyErrorText(err) ?? errorMessage(err, fallback)
-}
 
 /**
  * The proof a change to the factors themselves needs. Any current factor's code
@@ -24,7 +16,7 @@ function proofFailure(err: unknown, fallback: string): string {
  * of its key: a session alone must not be able to add, remove or reissue what
  * stops the next sign-in.
  */
-function CurrentProofField({
+export function CurrentProofField({
   value,
   onChange,
   id,

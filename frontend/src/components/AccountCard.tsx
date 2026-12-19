@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronRight, FileKey, SlidersHorizontal, Timer } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Eye, FileKey, SlidersHorizontal, Timer } from 'lucide-react'
 import { Link, NavLink } from 'react-router'
 import { useDisclosureState } from '../lib/disclosures'
 import { SHORT_VIEWPORT, useMediaQuery } from '../lib/media'
@@ -29,6 +29,7 @@ export function AccountCard({
   inAdmin,
   pathname,
   back,
+  onReadOnly,
 }: {
   userId: number | null
   username: string
@@ -37,6 +38,8 @@ export function AccountCard({
   pathname: string
   /** Inside Administration: where the way out leads, and what to call it. */
   back: { to: string; label: string }
+  /** Opens the read-only mode's sheet. */
+  onReadOnly: () => void
 }) {
   const short = useMediaQuery(SHORT_VIEWPORT)
   const [open, setOpen] = useDisclosureState('shell.account-doors', userId)
@@ -101,6 +104,10 @@ export function AccountCard({
                 <FileKey aria-hidden="true" className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">My credentials</span>
               </NavLink>
+              <button type="button" onClick={onReadOnly} className={`${ROW} cursor-pointer`}>
+                <Eye aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">Read-only mode</span>
+              </button>
             </div>
           ) : null}
           {/* The one door. Absent, not disabled, for a non-admin: every row

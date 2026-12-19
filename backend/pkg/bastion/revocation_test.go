@@ -58,7 +58,7 @@ func newRevocationHarness(t *testing.T) *revocationHarness {
 
 func (h *revocationHarness) kubeconfigToken(t *testing.T) (token, tokenID string) {
 	t.Helper()
-	token, tokenID, _, err := h.jwt.GenerateProxyToken(7, "dana", db.RoleUser, 3, time.Hour)
+	token, tokenID, _, err := h.jwt.GenerateProxyToken(7, "dana", db.RoleUser, 3, time.Hour, false)
 	if err != nil {
 		t.Fatalf("generate proxy token: %v", err)
 	}

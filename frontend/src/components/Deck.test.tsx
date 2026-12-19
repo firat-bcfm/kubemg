@@ -5,8 +5,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import type { Cluster } from '../api/types'
+import type { Cluster, ReadOnlyMode } from '../api/types'
 import { exploreCategories } from '../lib/resources'
+import { ResultContext } from '../state/result-context'
 import { Deck } from './Deck'
 
 /*
@@ -25,16 +26,23 @@ const cluster = {
 
 const version = vi.fn(async () => ({ version: '1.2.3', docs_url: 'https://docs.test/' }))
 
+const session = vi.hoisted(() => ({ readOnly: undefined as ReadOnlyMode | undefined }))
+
 vi.mock('../api/client', () => ({
+  fetchMFA: async () => ({ applies: true, enrolled: false, required: false, factors: [], recovery_codes_remaining: 0 }),
   fetchServerVersion: () => version(),
   errorMessage: (_err: unknown, fallback: string) => fallback,
 }))
 vi.mock('../lib/useVulnCounts', () => ({ useVulnCounts: () => new Map() }))
 vi.mock('../pages/registry', () => ({ preloadPages: () => () => {} }))
 vi.mock('../state/auth-context', () => ({
-  useAuth: () => ({ user: { id: 1, username: 'ada', role: 'admin' }, signOut: () => {} }),
+  useAuth: () => ({
+    user: { id: 1, username: 'ada', role: 'admin', read_only: session.readOnly },
+    signOut: () => {},
+    replaceUser: () => {},
+  }),
 }))
-vi.mock('../state/clusters-context', () => ({ useClusters: () => ({ clusters: [cluster] }) }))
+vi.mock('../state/clusters-context', () => ({ useClusters: () => ({ clusters: [cluster], reload: async () => {} }) }))
 vi.mock('../state/inventory-context', () => ({
   useInventory: () => ({ categories: exploreCategories([]) }),
 }))
@@ -62,20 +70,23 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  session.readOnly = undefined
   vi.unstubAllGlobals()
 })
 
 function draw() {
   return render(
-    <MemoryRouter initialEntries={['/clusters/1/pods']}>
-      <Deck>
-        <Routes>
-          <Route path="/clusters/1/pods" element={<h1>Pods page</h1>} />
-          <Route path="/clusters/1/services" element={<Link to="/clusters/1/pods">back</Link>} />
-          <Route path="*" element={<h1>Elsewhere</h1>} />
-        </Routes>
-      </Deck>
-    </MemoryRouter>,
+    <ResultContext.Provider value={() => {}}>
+      <MemoryRouter initialEntries={['/clusters/1/pods']}>
+        <Deck>
+          <Routes>
+            <Route path="/clusters/1/pods" element={<h1>Pods page</h1>} />
+            <Route path="/clusters/1/services" element={<Link to="/clusters/1/pods">back</Link>} />
+            <Route path="*" element={<h1>Elsewhere</h1>} />
+          </Routes>
+        </Deck>
+      </MemoryRouter>
+    </ResultContext.Provider>,
   )
 }
 
@@ -114,4 +125,24 @@ it('spends the tree filter on the row it found', () => {
   fireEvent.click(row('Services'))
   expect(filter().value).toBe('')
   expect(row('Pods')).toBeTruthy()
+})
+
+it('says read-only mode is on from every page, and opens the way to end it', async () => {
+  draw()
+  expect(screen.queryByText(/^Read-only until/)).toBeNull()
+  cleanup()
+
+  const end = new Date()
+  end.setDate(end.getDate() + 1)
+  end.setHours(18, 0, 0, 0)
+  session.readOnly = { scope: 'production', until: end.toISOString() }
+  draw()
+  fireEvent.click(screen.getByRole('button', { name: 'Read-only until 18:00' }))
+  expect(await screen.findByRole('button', { name: 'End now' })).toBeTruthy()
+})
+
+it('stops saying so once the end has passed', () => {
+  session.readOnly = { scope: 'all', until: new Date(Date.now() - 1000).toISOString() }
+  draw()
+  expect(screen.queryByText(/^Read-only until/)).toBeNull()
 })

@@ -400,11 +400,9 @@ func anyMap(value any) map[string]any {
 // in a namespace. Muting is an act on the namespace's workloads in all but
 // name, so it takes what changing them takes: an edit grant covering it. An
 // alert with no namespace is about the cluster, and only an unscoped edit grant
-// covers that.
-func canMute(user *db.User, grant db.UserClusterAccess, namespace string) bool {
-	if user.IsAdmin() {
-		return true
-	}
+// covers that. An administrator's grant is cluster-admin with no scope, unless
+// read-only mode has lowered it.
+func canMute(grant db.UserClusterAccess, namespace string) bool {
 	if grant.K8sRole != db.K8sRoleEdit && grant.K8sRole != db.K8sRoleClusterAdmin {
 		return false
 	}
@@ -448,13 +446,13 @@ func (s *server) listFiringAlerts(c *gin.Context) {
 	}
 	out := make([]alertView, 0, len(alerts))
 	for _, alert := range alerts {
-		out = append(out, alertView{Alert: alert, CanSilence: canMute(user, grant, alert.Namespace)})
+		out = append(out, alertView{Alert: alert, CanSilence: canMute(grant, alert.Namespace)})
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"alerts":   out,
 		"endpoint": observability.TargetOf(*source).Endpoint(),
 		// Whether the drawer should offer Silence for this object at all.
-		"can_silence": canMute(user, grant, filter.Namespace),
+		"can_silence": canMute(grant, filter.Namespace),
 	})
 }
 
@@ -480,7 +478,7 @@ func (s *server) listSilences(c *gin.Context) {
 	}
 	out := make([]silenceView, 0, len(silences))
 	for _, silence := range silences {
-		out = append(out, silenceView{Silence: silence, CanExpire: canMute(user, grant, silence.Namespace)})
+		out = append(out, silenceView{Silence: silence, CanExpire: canMute(grant, silence.Namespace)})
 	}
 	c.JSON(http.StatusOK, gin.H{"silences": out})
 }
@@ -545,7 +543,7 @@ func (s *server) createSilence(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "that alert is no longer firing"})
 		return
 	}
-	if !canMute(user, grant, alert.Namespace) {
+	if !canMute(grant, alert.Namespace) {
 		s.recordSilence(c, user, cluster, verbSilenceCreate, alert.Namespace, "", http.StatusForbidden, "edit access required")
 		c.JSON(http.StatusForbidden, gin.H{"error": "silencing an alert takes an edit grant over its namespace"})
 		return
@@ -587,7 +585,7 @@ func (s *server) expireSilence(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "silence not found"})
 		return
 	}
-	if !canMute(user, grant, silence.Namespace) {
+	if !canMute(grant, silence.Namespace) {
 		s.recordSilence(c, user, cluster, verbSilenceExpire, silence.Namespace, id, http.StatusForbidden, "edit access required")
 		c.JSON(http.StatusForbidden, gin.H{"error": "ending a silence takes an edit grant over its namespace"})
 		return

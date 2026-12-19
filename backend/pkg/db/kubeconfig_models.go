@@ -44,6 +44,10 @@ type KubeconfigIssuance struct {
 
 	Namespace string `gorm:"size:190" json:"namespace,omitempty"`
 	K8sRole   string `gorm:"size:32" json:"k8s_role,omitempty"`
+	// ReadOnly is set on a credential whose own token only reads. K8sRole is then
+	// view; on any other row it is the role the holder has, whatever read-only
+	// mode was lowering it to at the moment of issue.
+	ReadOnly bool `gorm:"not null;default:false" json:"read_only,omitempty"`
 	// ServiceAccount is the in-cluster identity a direct-mode token authenticates
 	// as. It is the one thing that makes the direct-mode disclosure actionable:
 	// deleting that account is the only lever that withdraws the token.

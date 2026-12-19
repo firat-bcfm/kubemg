@@ -149,6 +149,8 @@ type Proxy struct {
 	clientUpgrader websocket.Upgrader
 	// agentNS is where the agent runs; see agentns.go.
 	agentNS agentNamespaces
+	// sessions counts the exec, attach and port-forward sessions open here.
+	sessions openSessions
 }
 
 // ProxyOptions wires the proxy handler.
@@ -307,6 +309,11 @@ func (p *Proxy) Handle(c *gin.Context) {
 		return
 	}
 	if allowed, reason := allowedPath(grant, c.Request.Method, parsed, path); !allowed {
+		event.RefusedBy = RefusedByKubeMG
+		p.fail(c, &event, http.StatusForbidden, reason)
+		return
+	}
+	if reason := readOnlyRefusal(grant, c.Request.Method, path); reason != "" {
 		event.RefusedBy = RefusedByKubeMG
 		p.fail(c, &event, http.StatusForbidden, reason)
 		return
@@ -553,6 +560,11 @@ func (p *Proxy) CallWithHeader(
 		record(http.StatusForbidden, err)
 		return nil, &CallError{Status: http.StatusForbidden, Message: reason}
 	}
+	if reason := readOnlyRefusal(grant, method, path); reason != "" {
+		event.RefusedBy = RefusedByKubeMG
+		record(http.StatusForbidden, errors.New(reason))
+		return nil, &CallError{Status: http.StatusForbidden, Message: reason}
+	}
 	if reason := p.agentNamespaceRefusal(user, grant, parsed); reason != "" {
 		event.RefusedBy = RefusedByKubeMG
 		record(http.StatusForbidden, errors.New(reason))
@@ -743,6 +755,11 @@ func (p *Proxy) Watch(
 		err := errors.New(reason)
 		event.RefusedBy = RefusedByKubeMG
 		record(http.StatusForbidden, err)
+		return nil, &CallError{Status: http.StatusForbidden, Message: reason}
+	}
+	if reason := readOnlyRefusal(grant, http.MethodGet, path); reason != "" {
+		event.RefusedBy = RefusedByKubeMG
+		record(http.StatusForbidden, errors.New(reason))
 		return nil, &CallError{Status: http.StatusForbidden, Message: reason}
 	}
 	if reason := p.agentNamespaceRefusal(user, grant, parsed); reason != "" {
@@ -942,32 +959,28 @@ func (p *Proxy) resolve(c *gin.Context) (*db.User, *db.Cluster, db.UserClusterAc
 		return nil, nil, noGrant, false
 	}
 
-	grant, ok := p.grantFor(c, user, cluster.ID)
+	grant, ok := p.grantFor(c, user, cluster, claims.ReadOnly)
 	if !ok {
 		return nil, nil, noGrant, false
 	}
 	return user, cluster, grant, true
 }
 
-// grantFor returns the access governing this call. An admin is granted
-// cluster-admin over every cluster, matching how the rest of KubeMG reads
-// admin privilege.
-func (p *Proxy) grantFor(c *gin.Context, user *db.User, clusterID uint) (db.UserClusterAccess, bool) {
-	if user.IsAdmin() {
-		return db.UserClusterAccess{
-			UserID:    user.ID,
-			ClusterID: clusterID,
-			K8sRole:   db.K8sRoleClusterAdmin,
-		}, true
+// grantFor returns the access governing this call, as db.EffectiveGrant decides
+// it. An admin has no stored grant to read.
+func (p *Proxy) grantFor(
+	c *gin.Context, user *db.User, cluster *db.Cluster, readOnlyCredential bool,
+) (db.UserClusterAccess, bool) {
+	var grants map[uint]db.UserClusterAccess
+	if !user.IsAdmin() {
+		var err error
+		if grants, err = p.store.AccessForUser(c.Request.Context(), user.ID); err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
+			return db.UserClusterAccess{}, false
+		}
 	}
 
-	grants, err := p.store.AccessForUser(c.Request.Context(), user.ID)
-	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
-		return db.UserClusterAccess{}, false
-	}
-
-	grant, ok := grants[clusterID]
+	grant, ok := db.EffectiveGrant(user, cluster, grants, readOnlyCredential, time.Now())
 	if !ok {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "no access to this cluster"})
 		return db.UserClusterAccess{}, false
@@ -1133,12 +1146,14 @@ func TeamGroups(grant db.UserClusterAccess, cluster *db.Cluster) (asserted, with
 		return nil, nil
 	}
 	confirmed := cluster.AgentTeamGroupList()
+	// Read-only mode keeps every team group off the call; see db.ReadOnlyLimit.
+	readOnly := grant.ReadOnly != nil && grant.ReadOnly.TeamsWithheld
 	for _, name := range grant.TeamGroups {
 		if !db.ValidTeamGroupName(name) {
 			continue
 		}
 		group := TeamGroupPrefix + name
-		if slices.Contains(confirmed, name) {
+		if !readOnly && slices.Contains(confirmed, name) {
 			asserted = append(asserted, group)
 		} else {
 			withheld = append(withheld, group)

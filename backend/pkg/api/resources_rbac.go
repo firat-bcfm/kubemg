@@ -723,7 +723,9 @@ func (s *server) grantIdentity(c *gin.Context) {
 	// waiting, not left out.
 	asserted := bastion.ImpersonationGroups(grant, cluster)
 	withheld := bastion.WithheldTeamGroups(grant, cluster)
-	if withheld == nil {
+	// Withheld by read-only mode is not waiting for the agent's package, which is
+	// what this list is read as.
+	if withheld == nil || grant.ReadOnly != nil {
 		withheld = []string{}
 	}
 	c.JSON(http.StatusOK, gin.H{

@@ -114,25 +114,19 @@ func (s *server) listClusters(c *gin.Context) {
 		return
 	}
 
-	grants := map[uint]db.UserClusterAccess{}
-	if !user.IsAdmin() {
-		grants, err = s.store.AccessForUser(ctx, user.ID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load cluster access"})
-			return
-		}
+	grants, ok := s.grantsFor(c, user)
+	if !ok {
+		return
 	}
 
 	out := make([]clusterResponse, 0, len(clusters))
 	for _, cluster := range clusters {
-		if user.IsAdmin() {
-			out = append(out, s.withTunnelState(toClusterResponse(cluster, db.K8sRoleClusterAdmin, nil)))
-			continue
+		grant, _ := effectiveGrant(c, user, &cluster, grants)
+		var namespaces []string
+		if !user.IsAdmin() {
+			namespaces = grant.NamespaceList()
 		}
-		grant := grants[cluster.ID]
-		out = append(out, s.withTunnelState(
-			toClusterResponse(cluster, grant.K8sRole, grant.NamespaceList()),
-		))
+		out = append(out, s.withTunnelState(toClusterResponse(cluster, grant.K8sRole, namespaces)))
 	}
 
 	c.JSON(http.StatusOK, gin.H{"clusters": out})
@@ -166,7 +160,7 @@ func (s *server) loadAuthorizedCluster(
 		return nil, nil, noGrant, "", false
 	}
 
-	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster.ID)
+	grant, k8sRole, ok := s.authorizeCluster(c, user, cluster)
 	if !ok {
 		return nil, nil, noGrant, "", false
 	}
@@ -336,6 +330,11 @@ type patchClusterRequest struct {
 // only ever drawn — and those had no edit path at all, which meant an operator
 // who mistyped an environment at registration had to delete the cluster and its
 // grants to correct a coloured dot.
+//
+// The environment does one more thing than be drawn: it is what read-only mode
+// covers. Taking a cluster out of production while your own mode covers it is
+// ending the mode there, so it waits until the mode has been ended the one way
+// there is.
 func (s *server) patchCluster(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || id == 0 {
@@ -373,6 +372,19 @@ func (s *server) patchCluster(c *gin.Context) {
 	}
 	if req.Description != nil {
 		labels.Description = strings.TrimSpace(*req.Description)
+	}
+
+	caller, ok := s.currentUser(c)
+	if !ok {
+		return
+	}
+	relabelled := *cluster
+	relabelled.Environment = labels.Environment
+	if mode, now := caller.ReadOnly(), time.Now(); mode.Covers(cluster, now) && !mode.Covers(&relabelled, now) {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "your read-only mode covers this cluster because it is production - end the mode before changing that",
+		})
+		return
 	}
 
 	if err := s.store.UpdateClusterLabels(ctx, cluster.ID, labels); err != nil {

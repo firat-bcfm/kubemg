@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { fetchCLIDownloads } from '../api/client'
 import type { CLIDownloads } from '../api/types'
+import { shellQuote } from '../lib/shellQuote'
 import { CodeBlock } from './primitives'
 
 const CLI_RELEASES_URL = 'https://github.com/kubemg/kubemg/releases'
@@ -32,12 +33,15 @@ export function CliCommands({
   cluster,
   fingerprints = [],
   showInstall = false,
+  readOnly = false,
 }: {
   serverURL: string
   cluster?: string
   /** The server's certificate, for checking the first sign-in against. */
   fingerprints?: string[]
   showInstall?: boolean
+  /** Add the cluster's read-only context instead of the full one. */
+  readOnly?: boolean
 }) {
   const server = serverURL || window.location.origin
   const [downloads, setDownloads] = useState<CLIDownloads | null>(null)
@@ -110,7 +114,11 @@ export function CliCommands({
         </div>
       ) : null}
       {cluster ? (
-        <CodeBlock label="Add the cluster to your kubeconfig" value={`kubemg update-kubeconfig ${cluster}`} wrap />
+        <CodeBlock
+          label="Add the cluster to your kubeconfig"
+          value={`kubemg update-kubeconfig ${shellQuote(cluster)}${readOnly ? ' --read-only' : ''}`}
+          wrap
+        />
       ) : (
         <div className="flex flex-col gap-1.5">
           <CodeBlock label="Add clusters to your kubeconfig" value="kubemg update-kubeconfig" wrap />

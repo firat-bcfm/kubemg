@@ -7,10 +7,14 @@ For agent-mode clusters there is an alternative that writes no long-lived file a
 ## Generating one
 
 ```json title="POST /api/v1/clusters/:id/kubeconfig/generate"
-{ "ttl_seconds": 3600, "namespace": "team-a" }
+{ "ttl_seconds": 3600, "namespace": "team-a", "read_only": false }
 ```
 
-Both fields are optional. `ttl_seconds` defaults to 1 hour. `namespace` defaults to the first namespace in your grant, or `default` for a cluster-wide grant. A namespace outside your grant is refused: `403 namespace is outside your granted scope`.
+All fields are optional. `ttl_seconds` defaults to 1 hour. `namespace` defaults to the first namespace in your grant, or `default` for a cluster-wide grant. A namespace outside your grant is refused: `403 namespace is outside your granted scope`.
+
+`read_only` (**Access** in the sheet) issues a file that can only read, whatever your grant is; see [Read-only access](read-only.md). Agent-mode clusters only: `409` on a direct-mode one.
+
+While your [read-only mode](read-only.md#read-only-mode) covers a direct-mode cluster, no kubeconfig is issued for it (`403`).
 
 The response carries the file (`kubeconfig`, `filename`), `expires_at`, `k8s_role`, `connection_mode`, `server`, `service_account` (direct mode only) and a `warning` when something needs fixing.
 
@@ -64,7 +68,7 @@ No cluster credential is stored and kubemg cannot dial the cluster, so the file 
 
 ## The register of issued credentials
 
-Every generated kubeconfig is recorded: holder, cluster, mode, namespace, role, who issued it, when, when it expires and when it was last used. The same act is audited as `kubeconfig-issue`, naming both the requester and the holder (so an admin generating a file for someone else is visible). You cannot withdraw what was never recorded, which is why the register exists.
+Every generated kubeconfig is recorded: holder, cluster, mode, namespace, role (or *read-only*), who issued it, when, when it expires and when it was last used. The same act is audited as `kubeconfig-issue`, naming both the requester and the holder (so an admin generating a file for someone else is visible). You cannot withdraw what was never recorded, which is why the register exists.
 
 Routes: `GET /api/v1/kubeconfigs`, `POST /api/v1/kubeconfigs/:id/revoke`, `POST /api/v1/kubeconfigs/revoke-all`.
 

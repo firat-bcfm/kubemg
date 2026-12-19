@@ -10,6 +10,7 @@ The audit trail records every call kubemg proxies to a cluster, plus kubemg's ow
 - Password events: `password-change` (an account changing its own password) and `password-expire` (an administrator forcing somebody's to be changed - the administrator as the user, the account as the impersonated user). See [Password expiry](../access/password-expiry.md#in-the-audit-trail).
 - Accepted risk: `risk-accept` and `risk-withdraw`, for a vulnerability accepted on a workload or put back in the counts. The resource names the workload and the CVE, and `risk-accept` carries the reason in the error column. See [Vulnerability alerts](../clusters/vulnerability-alerts.md#accepting-a-risk).
 - CLI sign-in events: `cli-login` (an approved `kubemg login`, with the machine and source address in the path query) and `cli-session-revoke`. See [The kubemg command line](../access/cli.md#in-the-audit-trail).
+- Read-only mode: `read-only-on` and `read-only-off`, with the clusters and the end in the path query. See [Read-only access](../access/read-only.md#in-the-audit-trail).
 - Agent tunnels coming up and going down (`agent-connected`, `agent-disconnected`, under the user `kubemg:agent`). A disconnect carries how long the tunnel was up, and is recorded as `200` when the agent left on its own, `401` when its token was rotated and `500` with the cause when the connection was lost. If kubemg itself stops, the disconnects are not recorded: the trail shows the agents connecting again after it starts.
 - Agent credential events: an administrator rotating a registration token (`agent-token-rotate`), and a new connection taking over a cluster's tunnel (`agent-displaced`, under the user `kubemg:agent`, with both agents' versions, connection times and addresses in the path query). See [The agent](../clusters/agent.md#when-a-connection-displaces-the-agent).
 
@@ -133,7 +134,7 @@ On a busy fleet most rows are `list`/`get` that nobody reads. Selective audit na
 Suppressible verbs: `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`, `log`, `exec`, `attach`, `portforward`.
 
 - It applies only to the database table, never to the structured log or a forwarder.
-- **Never suppressed:** any refusal or error, any streaming call, and kubemg's own `replay`, `recording-get`, `recording-delete`, `jit-*`, `agent-connected`, `agent-disconnected`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `agent-displaced`, `mfa-reset`, `mfa-remove` and `mfa-recovery-used`.
+- **Never suppressed:** any refusal or error, any streaming call, and kubemg's own `replay`, `recording-get`, `recording-delete`, `jit-*`, `agent-connected`, `agent-disconnected`, `agent-token-rotate`, `agent-team-groups`, `group-k8s-name`, `agent-displaced`, `mfa-reset`, `mfa-remove`, `mfa-recovery-used`, `read-only-on` and `read-only-off`.
 - An agent on an unstable link writes two rows every time it reconnects, and no selection hides them.
 - A verb this build does not recognise is always recorded.
 - An empty selection means "record every verb again", not "record nothing".

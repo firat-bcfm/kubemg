@@ -45,6 +45,7 @@ type kubeconfigResponse struct {
 	ConnectionMode string     `json:"connection_mode"`
 	Namespace      string     `json:"namespace,omitempty"`
 	K8sRole        string     `json:"k8s_role,omitempty"`
+	ReadOnly       bool       `json:"read_only,omitempty"`
 	ServiceAccount string     `json:"service_account,omitempty"`
 	IssuedBy       uint       `json:"issued_by,omitempty"`
 	IssuedByName   string     `json:"issued_by_username,omitempty"`
@@ -89,6 +90,7 @@ func toKubeconfigResponse(row *db.KubeconfigIssuance, now time.Time) kubeconfigR
 		ConnectionMode: row.ConnectionMode,
 		Namespace:      row.Namespace,
 		K8sRole:        row.K8sRole,
+		ReadOnly:       row.ReadOnly,
 		ServiceAccount: row.ServiceAccount,
 		IssuedBy:       row.IssuedBy,
 		IssuedByName:   row.IssuedByUsername,
@@ -147,6 +149,9 @@ func (s *server) recordKubeconfigIssuance(
 		// identity, because an administrator generating a file for somebody else is
 		// exactly the row an auditor is looking for and neither half says it alone.
 		ImpersonatedUser: holder.Username,
+	}
+	if issuance.ReadOnly {
+		event.Path += "?read_only=true"
 	}
 	s.auditor.Record(ctx, event)
 }

@@ -57,6 +57,9 @@ export const DOCS = {
     permissions: 'access/model.md',
     recordings: 'audit/session-recording.md',
   },
+  access: {
+    readOnly: 'access/read-only.md',
+  },
   deployment: {
     page: 'reference/settings.md#deployment-posture-read-only-not-a-setting',
     checks: {

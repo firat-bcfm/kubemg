@@ -86,6 +86,7 @@ Every entry is named under the server's host as you typed it at login - `kubemg.
 | `--alias NAME` | Name the context something else. One cluster only |
 | `--kubeconfig FILE` | Write to this file instead |
 | `--no-set-context` | Add the context without making it current |
+| `--read-only` | Add a second context, `NAME-readonly`, whose credential only reads, and leave the current context alone. See [Read-only access](read-only.md) |
 | `--static --ttl 8h` | Write a kubeconfig that carries its own token instead of running kubemg - the console download, for a tool that cannot run a credential plugin. It is registered like any download and refused under `cli_only`. Only the token is taken from what the server sends; the entries are written by kubemg itself, so a server can never put a command into your kubeconfig |
 | `--server URL` | Needed only when you are signed in to more than one server (or set `KUBEMG_SERVER`) |
 
@@ -112,6 +113,12 @@ kubemg: the CLI session has ended: this CLI session was revoked; run kubemg logi
 If a session is ended while kubectl still holds one of its credentials - from the console, by an administrator, by a blanket revoke - the next call is refused at once, but kubectl reports it in its own words: `error: You must be logged in to the server (the server has asked for the client to provide credentials)`. Run `kubemg clusters`: it says whether the session has ended, and `kubemg login` starts a new one.
 
 With `KUBEMG_TOKEN`, the variable has to be in the environment kubectl runs in, since kubectl is what starts `kubemg credential`.
+
+## Read-only
+
+`kubemg update-kubeconfig prod-eu --read-only` adds a context that can only read, `KUBEMG_READ_ONLY=1` asks for the same on any context, and `kubemg readonly --for 4h` lowers everything you hold for four hours. [Read-only access](read-only.md) says what each one protects from.
+
+`KUBEMG_READ_ONLY` is on for any value except `0`, `false`, `no` and `off`. With `KUBEMG_TOKEN` it is refused: a machine token is handed to kubectl as it is, so give the machine account a `view` grant instead.
 
 ## Trusting the server's certificate
 
@@ -212,5 +219,5 @@ Every `kubectl` call made with a CLI credential is recorded like any other proxi
 | `POST /api/v1/auth/cli/device` | none | Start a sign-in (RFC 8628 device authorization) |
 | `POST /api/v1/auth/cli/token` | device code | Poll for the result |
 | `GET /api/v1/auth/cli/device/:code`, `POST .../approve`, `POST .../deny` | session | The approval page |
-| `GET /api/v1/auth/cli/clusters`, `POST /api/v1/auth/cli/credential`, `POST /api/v1/auth/cli/logout` | CLI session | What the CLI calls |
+| `GET /api/v1/auth/cli/clusters`, `POST /api/v1/auth/cli/credential`, `POST /api/v1/auth/cli/read-only`, `POST /api/v1/auth/cli/logout` | CLI session | What the CLI calls |
 | `GET /api/v1/cli-sessions`, `POST /api/v1/cli-sessions/:id/revoke` | session | The sessions in the credential register |

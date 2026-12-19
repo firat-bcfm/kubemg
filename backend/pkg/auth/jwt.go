@@ -34,6 +34,9 @@ type Claims struct {
 	// is unlocked by it today, and a session minted before an account had to
 	// have a factor reads false rather than pretending otherwise.
 	MFA bool `json:"mfa,omitempty"`
+	// ReadOnly lowers every call made with this token to reading, whatever the
+	// account may do. It is carried by a proxy token and nothing clears it.
+	ReadOnly bool `json:"ro,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -89,11 +92,14 @@ func (m *Manager) GenerateWithMFA(userID uint, username, role string) (string, t
 // minted here rather than by the caller because it is a property of the token:
 // nothing else can guarantee that what was signed and what was recorded are the
 // same string.
+//
+// readOnly makes it a credential that only reads, for as long as it lives: the
+// gateway lowers every call made with it, and no other token can lift that.
 func (m *Manager) GenerateProxyToken(
-	userID uint, username, role string, clusterID uint, ttl time.Duration,
+	userID uint, username, role string, clusterID uint, ttl time.Duration, readOnly bool,
 ) (token string, tokenID string, expiresAt time.Time, err error) {
 	tokenID = uuid.NewString()
-	token, expiresAt, err = m.GenerateProxyTokenWithID(userID, username, role, clusterID, ttl, tokenID)
+	token, expiresAt, err = m.GenerateProxyTokenWithID(userID, username, role, clusterID, ttl, tokenID, readOnly)
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -106,7 +112,7 @@ func (m *Manager) GenerateProxyToken(
 // withdraws every token it ever minted through the snapshot the gateway already
 // consults — one row, one id, no second question on the hot path.
 func (m *Manager) GenerateProxyTokenWithID(
-	userID uint, username, role string, clusterID uint, ttl time.Duration, tokenID string,
+	userID uint, username, role string, clusterID uint, ttl time.Duration, tokenID string, readOnly bool,
 ) (string, time.Time, error) {
 	if ttl <= 0 {
 		ttl = m.ttl
@@ -117,6 +123,7 @@ func (m *Manager) GenerateProxyTokenWithID(
 		Role:      role,
 		Scope:     ScopeProxy,
 		ClusterID: clusterID,
+		ReadOnly:  readOnly,
 	}
 	// A promoted field cannot be set in a composite literal, and sign rebuilds
 	// the registered claims from this one anyway.

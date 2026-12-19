@@ -40,12 +40,18 @@ function renderCard({
         inAdmin={inAdmin}
         pathname={pathname}
         back={{ to: '/', label: 'Back to the fleet' }}
+        onReadOnly={onReadOnly}
       />
     </MemoryRouter>,
   )
 }
 
-beforeEach(() => window.localStorage.clear())
+const onReadOnly = vi.fn()
+
+beforeEach(() => {
+  window.localStorage.clear()
+  onReadOnly.mockClear()
+})
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -59,6 +65,13 @@ describe('AccountCard', () => {
     expect(screen.getByText('My credentials')).toBeTruthy()
     expect(screen.getByText('Administration')).toBeTruthy()
     expect(screen.queryByRole('button', { expanded: false })).toBeNull()
+  })
+
+  it('opens the read-only mode’s sheet', () => {
+    stubViewport(false)
+    renderCard()
+    fireEvent.click(screen.getByRole('button', { name: 'Read-only mode' }))
+    expect(onReadOnly).toHaveBeenCalledTimes(1)
   })
 
   it('folds the personal doors on a short screen, and keeps Administration', () => {

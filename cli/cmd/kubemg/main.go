@@ -51,7 +51,10 @@ Usage:
   kubemg clusters [--server URL] [-o table|json]       (also: kubemg cluster list)
   kubemg update-kubeconfig [NAME|ID ...] [--all] [--server URL] [--namespace NS]
                            [--alias NAME] [--kubeconfig FILE] [--no-set-context]
-                           [--static [--ttl 8h]] [--ca-file FILE  (with KUBEMG_TOKEN)]
+                           [--read-only] [--static [--ttl 8h]]
+                           [--ca-file FILE  (with KUBEMG_TOKEN)]
+  kubemg readonly [--for 1h|4h|8h | --until-turned-off] [--clusters production|all]
+                  [--server URL]
   kubemg logout [--server URL]
   kubemg credential --server URL --cluster-id N     (run by kubectl, not by you)
   kubemg version
@@ -62,6 +65,14 @@ which to add; --all adds every one. --cluster NAME is the same as naming it.
 The first login to a server whose certificate this system does not trust shows
 its SHA-256 fingerprint and asks before trusting it; --ca-file trusts a CA
 without asking. Verification is never turned off.
+
+update-kubeconfig --read-only adds a second context, NAME-readonly, whose
+credential only reads; the current context stays as it is. KUBEMG_READ_ONLY=1
+does the same to every credential kubectl asks for, on any context.
+
+readonly lowers your own access to reading, everywhere you use it, for 4 hours
+on production clusters unless told otherwise. Run it again to make it longer or
+wider; only the kubemg console, in a browser, can end it early.
 
 KUBEMG_TOKEN, set to a machine account token, stands in for a session - the
 CI path. KUBEMG_SERVER names the server when --server is not given.
@@ -135,6 +146,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 		err = a.clusters(ctx, rest[1:])
 	case "update-kubeconfig":
 		err = a.updateKubeconfig(ctx, rest)
+	case "readonly", "read-only":
+		err = a.readOnlyMode(ctx, rest)
 	case "credential":
 		err = a.credential(ctx, rest)
 	case "version", "--version":
@@ -402,6 +415,75 @@ type entryOptions struct {
 	namespace, alias string
 	static           bool
 	ttl              time.Duration
+	readOnly         bool
+}
+
+// readOnlySuffix ends the names of a read-only context and its user entry.
+const readOnlySuffix = "-readonly"
+
+// readOnlyEnv is KUBEMG_READ_ONLY. Anything set that is not a plain no means
+// yes: a mistyped value must not be what hands an assistant a full credential.
+func (a *app) readOnlyEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(a.getenv("KUBEMG_READ_ONLY"))) {
+	case "", "0", "false", "no", "off":
+		return false
+	}
+	return true
+}
+
+// errMachineReadOnly is a machine token asked to be read-only. It is passed to
+// kubectl as it is, so nothing here could lower it.
+var errMachineReadOnly = errors.New("a machine token cannot be made read-only here - give the machine account a view grant instead")
+
+// readOnlyMode turns on the account's read-only mode, or widens it.
+func (a *app) readOnlyMode(ctx context.Context, args []string) error {
+	flags := newFlags("readonly")
+	server := flags.String("server", "", "")
+	length := flags.Duration("for", 4*time.Hour, "")
+	noEnd := flags.Bool("until-turned-off", false, "")
+	scope := flags.String("clusters", "production", "")
+	if err := parse(flags, args); err != nil {
+		return err
+	}
+	given := false
+	flags.Visit(func(f *flag.Flag) { given = given || f.Name == "for" })
+	if given && *noEnd {
+		return usageError("--for and --until-turned-off are two answers to one question - give one")
+	}
+	hours := int(*length / time.Hour)
+	if *length%time.Hour != 0 || !slices.Contains([]int{1, 4, 8}, hours) {
+		return usageError("--for is 1h, 4h or 8h")
+	}
+	if *scope != "production" && *scope != "all" {
+		return usageError("--clusters is production or all")
+	}
+	if *noEnd {
+		hours = 0
+	}
+	resolved, err := a.resolveServer(*server)
+	if err != nil {
+		return err
+	}
+	session, c, err := a.session(resolved)
+	if err != nil {
+		return err
+	}
+	mode, open, err := c.SetReadOnlyMode(ctx, session.RefreshToken, hours, *scope)
+	if err != nil {
+		return a.explain(resolved, err)
+	}
+	which, end := "every cluster", "until it is turned off"
+	if mode.Scope == "production" {
+		which = "production clusters"
+	}
+	if mode.Until != nil {
+		end = "until " + mode.Until.Local().Format("Mon 15:04")
+	}
+	fmt.Fprintf(a.stdout, "%s is read-only on %s %s. Only the browser can end it early.\n", session.Username, which, end)
+	if open > 0 {
+		fmt.Fprintf(a.stderr, "Open already, and staying open: %d terminal or port-forward sessions. Close them yourself.\n", open)
+	}
+	return nil
 }
 
 func (a *app) updateKubeconfig(ctx context.Context, args []string) error {
@@ -415,6 +497,7 @@ func (a *app) updateKubeconfig(ctx context.Context, args []string) error {
 	noSetContext := flags.Bool("no-set-context", false, "")
 	static := flags.Bool("static", false, "")
 	ttl := flags.Duration("ttl", 0, "")
+	readOnlyFlag := flags.Bool("read-only", false, "")
 	caFile := flags.String("ca-file", "", "")
 	names, err := parseInterspersed(flags, args)
 	if err != nil {
@@ -426,6 +509,7 @@ func (a *app) updateKubeconfig(ctx context.Context, args []string) error {
 	if *all && len(names) > 0 {
 		return usageError("--all takes no cluster names")
 	}
+	readOnly := *readOnlyFlag || a.readOnlyEnv()
 	if *ttl != 0 && !*static {
 		return usageError("--ttl applies only with --static")
 	}
@@ -452,6 +536,9 @@ func (a *app) updateKubeconfig(ctx context.Context, args []string) error {
 			if *all || len(names) != 1 {
 				return usageError("with KUBEMG_TOKEN, name exactly one cluster by its numeric id (a machine token is bound to one cluster)")
 			}
+			if readOnly {
+				return errMachineReadOnly
+			}
 			var caPEM []byte
 			if *caFile != "" {
 				if caPEM, err = os.ReadFile(*caFile); err != nil {
@@ -475,7 +562,7 @@ func (a *app) updateKubeconfig(ctx context.Context, args []string) error {
 		return err
 	}
 
-	opts := entryOptions{namespace: *namespace, alias: *alias, static: *static, ttl: *ttl}
+	opts := entryOptions{namespace: *namespace, alias: *alias, static: *static, ttl: *ttl, readOnly: readOnly}
 	var contexts, notes []string
 	for _, cluster := range selected {
 		contextName, note, err := a.addCluster(ctx, file, resolved, session, c, cluster, opts)
@@ -488,8 +575,9 @@ func (a *app) updateKubeconfig(ctx context.Context, args []string) error {
 		}
 	}
 	// One cluster becomes the current context, as aws eks does; several leave
-	// the current one alone rather than picking one of them for the person.
-	setCurrent := !*noSetContext && len(contexts) == 1
+	// the current one alone rather than picking one of them for the person. A
+	// read-only context stands beside the one they work in and never takes over.
+	setCurrent := !*noSetContext && len(contexts) == 1 && !readOnly
 	if setCurrent {
 		file.SetCurrentContext(contexts[0])
 	}
@@ -644,8 +732,14 @@ func (a *app) addCluster(
 	if opts.alias != "" {
 		contextName = opts.alias
 	}
+	if opts.readOnly {
+		userEntry += readOnlySuffix
+		if opts.alias == "" {
+			contextName += readOnlySuffix
+		}
+	}
 	if opts.static {
-		rendered, err := c.Static(ctx, session.RefreshToken, cluster.ID, ns, opts.ttl)
+		rendered, err := c.Static(ctx, session.RefreshToken, cluster.ID, ns, opts.ttl, opts.readOnly)
 		if err != nil {
 			return "", "", a.explain(server, err)
 		}
@@ -668,6 +762,9 @@ func (a *app) addCluster(
 		Command:     a.executable(),
 		Args:        []string{"credential", "--server", server, "--cluster-id", strconv.FormatUint(uint64(cluster.ID), 10)},
 		InstallHint: "kubemg is needed for this context: " + docsURL,
+	}
+	if opts.readOnly {
+		exec.Args = append(exec.Args, "--read-only")
 	}
 	if err := writeEntries(file,
 		func() error { return file.SetCluster(server, clusterEntry, cluster.Server, caData) },
@@ -802,6 +899,7 @@ func (a *app) credential(ctx context.Context, args []string) error {
 	flags := newFlags("credential")
 	server := flags.String("server", "", "")
 	clusterID := flags.Uint("cluster-id", 0, "")
+	readOnlyFlag := flags.Bool("read-only", false, "")
 	if err := parse(flags, args); err != nil {
 		return err
 	}
@@ -810,24 +908,28 @@ func (a *app) credential(ctx context.Context, args []string) error {
 		return usageError("--server and --cluster-id are required")
 	}
 	id := uint(*clusterID)
+	readOnly := *readOnlyFlag || a.readOnlyEnv()
 
 	if token := strings.TrimSpace(a.getenv("KUBEMG_TOKEN")); token != "" {
+		if readOnly {
+			return errMachineReadOnly
+		}
 		return a.printCredential(token, time.Time{})
 	}
 
-	if cached, ok := a.store.LoadCredential(resolved, id); ok && cached.ExpiresAt.Sub(a.now()) > refreshAhead {
+	if cached, ok := a.store.LoadCredential(resolved, id, readOnly); ok && cached.ExpiresAt.Sub(a.now()) > refreshAhead {
 		return a.printCredential(cached.Token, cached.ExpiresAt)
 	}
 	session, c, err := a.session(resolved)
 	if err != nil {
 		return err
 	}
-	minted, err := c.Credential(ctx, session.RefreshToken, id)
+	minted, err := c.Credential(ctx, session.RefreshToken, id, readOnly)
 	if err != nil {
-		a.store.ForgetCredential(resolved, id)
+		a.store.ForgetCredential(resolved, id, readOnly)
 		return a.explain(resolved, err)
 	}
-	if err := a.store.SaveCredential(resolved, id, store.Credential{Token: minted.Token, ExpiresAt: minted.ExpiresAt}); err != nil {
+	if err := a.store.SaveCredential(resolved, id, readOnly, store.Credential{Token: minted.Token, ExpiresAt: minted.ExpiresAt}); err != nil {
 		// A cache that cannot be written costs a mint per kubectl call, not
 		// the call itself.
 		fmt.Fprintln(a.stderr, "kubemg: could not cache the credential:", err)

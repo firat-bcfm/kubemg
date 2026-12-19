@@ -31,6 +31,7 @@ type cacheProbe struct {
 	jwt    *auth.Manager
 	// calls counts how many times the handler behind the cache ran.
 	calls int
+	store *fakeStore
 }
 
 // newCacheProbe wires the real middleware, behind the real auth middleware, in
@@ -39,12 +40,13 @@ func newCacheProbe(t *testing.T, ttl time.Duration, respond gin.HandlerFunc) *ca
 	t.Helper()
 
 	manager := authManagerForTest()
-	s := &server{jwt: manager}
+	store := newFakeStore()
+	s := &server{jwt: manager, store: store}
 	if ttl >= 0 {
 		s.reads = cache.New[cachedResponse](ttl)
 	}
 
-	probe := &cacheProbe{jwt: manager}
+	probe := &cacheProbe{jwt: manager, store: store}
 	router := gin.New()
 	group := router.Group("/api/v1/clusters/:id/resources", auth.RequireAuth(manager), s.cachedRead())
 	count := func(c *gin.Context) {
@@ -60,6 +62,9 @@ func newCacheProbe(t *testing.T, ttl time.Duration, respond gin.HandlerFunc) *ca
 
 func (p *cacheProbe) tokenFor(t *testing.T, userID uint) string {
 	t.Helper()
+	if _, known := p.store.users[userID]; !known {
+		p.store.users[userID] = &db.User{ID: userID, SystemRole: db.SystemRoleUser, IsActive: true}
+	}
 	token, _, err := p.jwt.Generate(userID, fmt.Sprintf("user-%d", userID), db.RoleUser)
 	if err != nil {
 		t.Fatalf("signing a token: %v", err)
@@ -242,5 +247,33 @@ func TestPreflightAllowsCacheControl(t *testing.T) {
 	exposed := strings.ToLower(rec.Header().Get("Access-Control-Expose-Headers"))
 	if !strings.Contains(exposed, strings.ToLower(cacheStatusHeader)) {
 		t.Fatalf("expose-headers = %q, want %s", exposed, cacheStatusHeader)
+	}
+}
+
+// The role in the token does not move when read-only mode does, so the mode is
+// part of the key: what was read before it was turned on is not served after,
+// nor the other way round.
+func TestReadOnlyModeIsPartOfTheKey(t *testing.T) {
+	probe := newCacheProbe(t, time.Minute, func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"pods": []string{}}) })
+	token := probe.tokenFor(t, 7)
+	const path = "/api/v1/clusters/3/resources/pods"
+	read := func() string { return probe.get(t, path, token, nil).Header().Get(cacheStatusHeader) }
+	user := probe.store.users[7]
+	past, later := time.Now().Add(-time.Second), time.Now().Add(time.Hour)
+
+	if read() != "miss" || read() != "hit" {
+		t.Fatal("the cache is not caching")
+	}
+	user.ReadOnlyUntil, user.ReadOnlyScope = &later, db.ReadOnlyScopeProduction
+	if got := read(); got != "miss" {
+		t.Fatalf("first read under the mode: %s", got)
+	}
+	user.ReadOnlyScope = db.ReadOnlyScopeAll
+	if got := read(); got != "miss" {
+		t.Fatalf("first read under a wider mode: %s", got)
+	}
+	user.ReadOnlyUntil = &past
+	if got := read(); got != "hit" {
+		t.Fatalf("read after the mode ended: %s, want the answer held from before it", got)
 	}
 }

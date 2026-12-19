@@ -205,6 +205,13 @@ type User struct {
 	PasswordNoticeDue  *time.Time `json:"-"`
 	PasswordNoticeDays int        `gorm:"not null;default:0" json:"-"`
 
+	// ReadOnlyUntil and ReadOnlyScope are read-only mode (see readonly.go): when
+	// it ends and which clusters it covers. Both empty is off; a scope with no
+	// end runs until it is turned off. They are here rather than in a table of
+	// their own because the proxy already reads this row on every call.
+	ReadOnlyUntil *time.Time `json:"-"`
+	ReadOnlyScope string     `gorm:"size:20;not null;default:''" json:"-"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
@@ -585,6 +592,9 @@ type UserClusterAccess struct {
 	// and a copy here would go stale the moment either changed. Which of them are
 	// actually asserted to the cluster is the bastion's decision, not this one's.
 	TeamGroups []string `gorm:"-" json:"-"`
+	// ReadOnly is set on a grant that read-only mode or a read-only credential
+	// has lowered. Resolved by EffectiveGrant and never stored.
+	ReadOnly *ReadOnlyLimit `gorm:"-" json:"-"`
 }
 
 // TableName pins the join table name; GORM would otherwise pluralize it to
