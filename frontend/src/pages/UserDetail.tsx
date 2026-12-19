@@ -511,7 +511,7 @@ function Credentials({ rows, live }: { rows: IssuedKubeconfig[]; live: number })
               <Row key={row.id}>
                 <Td className="truncate font-data text-fg">{row.cluster_name}</Td>
                 <Td className="text-meta text-muted">
-                  {row.k8s_role ?? '-'}
+                  {row.read_only ? 'read-only' : (row.k8s_role ?? '-')}
                   {row.namespace ? ` · ${row.namespace}` : ''}
                 </Td>
                 <Td>

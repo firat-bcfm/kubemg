@@ -345,7 +345,7 @@ export function IssuedCredentials({ reading }: { reading: Reading }) {
                   </Td>
                   <Td className="hidden font-data text-meta text-muted md:table-cell">
                     {row.namespace || 'all'}
-                    {row.k8s_role ? ` · ${row.k8s_role}` : ''}
+                    {row.read_only ? ' · read-only' : row.k8s_role ? ` · ${row.k8s_role}` : ''}
                   </Td>
                   <Td className="hidden text-meta text-muted lg:table-cell">
                     <Age iso={row.created_at} />

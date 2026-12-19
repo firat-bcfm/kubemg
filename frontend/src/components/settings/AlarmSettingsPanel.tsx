@@ -1056,6 +1056,8 @@ const AUDIT_VERBS = [
   'mfa-recovery-used',
   'cli-login',
   'cli-session-revoke',
+  'read-only-on',
+  'read-only-off',
   'password-expire',
   'risk-accept',
   'risk-withdraw',

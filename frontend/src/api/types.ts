@@ -8,6 +8,20 @@ export type SystemRole = 'superadmin' | 'admin' | 'user'
 
 export type Environment = 'prod' | 'staging' | 'dev'
 
+export type ReadOnlyScope = 'production' | 'all'
+
+/** Read-only mode while it is on. No `until` means until it is turned off. */
+export interface ReadOnlyMode {
+  until?: string
+  scope: ReadOnlyScope
+}
+
+export interface ReadOnlyAnswer {
+  read_only: ReadOnlyMode | null
+  /** Sessions on the covered clusters that were open already, and stay open. */
+  open_sessions: number
+}
+
 export interface User {
   id: number
   username: string
@@ -31,6 +45,8 @@ export interface User {
    * only a super admin may grant it.
    */
   can_view_recordings: boolean
+  /** Absent unless the person has lowered their own access for now. */
+  read_only?: ReadOnlyMode
   /**
    * Whether this account may reveal one Secret value at a time in the console.
    * It is a capability of its own for the same reason the one above is: a value
@@ -178,6 +194,8 @@ export interface IssuedKubeconfig {
   connection_mode: ConnectionMode
   namespace?: string
   k8s_role?: K8sRole
+  /** Set when the credential's own token only reads. */
+  read_only?: boolean
   /** The in-cluster identity a direct-mode token authenticates as. Deleting it
       on the cluster is the only thing that withdraws such a token. */
   service_account?: string
@@ -2351,6 +2369,8 @@ export interface Kubeconfig {
   connection_mode: ConnectionMode
   /** What kubectl dials — the API server directly, or KubeMG's proxy. */
   server: string
+  /** Set when the token itself only reads. */
+  read_only?: boolean
   /** Set when the kubeconfig is valid but cannot work as configured, or when
       the cluster's own API server granted less time than was asked for. */
   warning?: string

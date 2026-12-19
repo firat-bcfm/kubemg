@@ -187,6 +187,8 @@ import type {
   VulnAcceptance,
   VulnIntel,
   VulnIntelKind,
+  ReadOnlyAnswer,
+  ReadOnlyScope,
 } from './types'
 import type { ResizeForm } from '../lib/podResize'
 import { completeCapacity } from './capacity'
@@ -553,6 +555,22 @@ export async function testSMTPRelay(to?: string): Promise<{ sent: boolean; to: s
 export async function fetchMe(): Promise<User> {
   const { data } = await http.get<User>('/auth/me')
   return data
+}
+
+export async function fetchReadOnlyMode(): Promise<ReadOnlyAnswer> {
+  const { data } = await http.get<ReadOnlyAnswer>('/auth/me/read-only')
+  return data
+}
+
+/** Turns read-only mode on, or makes it longer or wider. `null` hours has no end. */
+export async function setReadOnlyMode(hours: number | null, scope: ReadOnlyScope): Promise<ReadOnlyAnswer> {
+  const body = hours === null ? { until_turned_off: true, scope } : { hours, scope }
+  const { data } = await http.post<ReadOnlyAnswer>('/auth/me/read-only', body)
+  return data
+}
+
+export async function endReadOnlyMode(proof: FactorProof): Promise<void> {
+  await http.post('/auth/me/read-only/end', proof)
 }
 
 /* ---------------------------------------------------------------- sso --- */
@@ -2565,10 +2583,12 @@ export async function generateKubeconfig(
   clusterId: number,
   ttlSeconds: number,
   namespace: string,
+  readOnly = false,
 ): Promise<Kubeconfig> {
   const { data } = await http.post<Kubeconfig>(`/clusters/${clusterId}/kubeconfig/generate`, {
     ttl_seconds: ttlSeconds,
     namespace: namespace || undefined,
+    read_only: readOnly || undefined,
   })
   return data
 }
