@@ -29,6 +29,9 @@ import (
  * administrator confirms the re-apply, here. Until then it waits — on the
  * install sheet, on the identity page and on every audit row it was left off.
  *
+ * `kubemg:readonly` goes through the same step. It is in every package rendered
+ * since it exists, so what is confirmed is only that such a package is applied.
+ *
  * It is a confirmation and not a check on purpose. The agent holds no right to
  * read its own ClusterRole, and giving it one to answer this question would be
  * widening the one component whose narrowness the whole model leans on.
@@ -38,12 +41,16 @@ type confirmAgentTeamGroupsRequest struct {
 	// TeamGroups are the names the applied package carries: the list the
 	// install sheet showed when it was rendered.
 	TeamGroups []string `json:"team_groups"`
+	// ReadOnlyGroup is that the applied package also names kubemg:readonly.
+	// Left out by a console from before the group, which changes nothing.
+	ReadOnlyGroup bool `json:"read_only_group"`
 }
 
 type agentTeamGroupsResponse struct {
 	TeamGroups          []string `json:"team_groups"`
 	ConfirmedTeamGroups []string `json:"confirmed_team_groups"`
 	WaitingTeamGroups   []string `json:"waiting_team_groups"`
+	ReadOnlyGroup       bool     `json:"read_only_group_confirmed"`
 }
 
 // confirmAgentTeamGroups records that the agent package naming these team
@@ -94,36 +101,41 @@ func (s *server) confirmAgentTeamGroups(c *gin.Context) {
 		}
 	}
 
-	if err := s.store.ConfirmAgentTeamGroups(ctx, cluster.ID, confirmed); err != nil {
+	if err := s.store.ConfirmAgentTeamGroups(ctx, cluster.ID, confirmed, req.ReadOnlyGroup); err != nil {
 		s.log().Error("could not store a cluster's confirmed team groups",
 			slog.Uint64("cluster_id", uint64(cluster.ID)),
 			slog.String("error", err.Error()))
-		s.recordAgentTeamGroups(c, actor, cluster, confirmed, http.StatusInternalServerError,
+		s.recordAgentTeamGroups(c, actor, cluster, confirmed, req.ReadOnlyGroup, http.StatusInternalServerError,
 			"the confirmation could not be stored; nothing changed")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "could not store the confirmation; the team groups asserted on this cluster are unchanged",
 		})
 		return
 	}
-	s.recordAgentTeamGroups(c, actor, cluster, confirmed, http.StatusOK, "")
+	s.recordAgentTeamGroups(c, actor, cluster, confirmed, req.ReadOnlyGroup, http.StatusOK, "")
 
 	cluster.AgentTeamGroups = db.JoinNamespaces(confirmed)
+	cluster.AgentReadOnlyGroup = cluster.AgentReadOnlyGroup || req.ReadOnlyGroup
 	confirmedNow, waiting := splitTeamGroups(cluster, granted)
 	c.JSON(http.StatusOK, agentTeamGroupsResponse{
 		TeamGroups:          nonNil(granted),
 		ConfirmedTeamGroups: confirmedNow,
 		WaitingTeamGroups:   waiting,
+		ReadOnlyGroup:       cluster.AgentReadOnlyGroup,
 	})
 }
 
 // recordAgentTeamGroups writes the confirmation to the audit trail. The groups
 // confirmed are the object of the action, so they ride on Name, shown as the
 // Kubernetes groups the cluster will now be told about.
-func (s *server) recordAgentTeamGroups(c *gin.Context, actor *db.User, cluster *db.Cluster, confirmed []string, status int, reason string) {
+func (s *server) recordAgentTeamGroups(c *gin.Context, actor *db.User, cluster *db.Cluster, confirmed []string, readOnlyGroup bool, status int, reason string) {
 	if s.auditor == nil {
 		return
 	}
-	groups := make([]string, 0, len(confirmed))
+	groups := make([]string, 0, len(confirmed)+1)
+	if readOnlyGroup {
+		groups = append(groups, bastion.GroupReadOnly)
+	}
 	for _, name := range confirmed {
 		groups = append(groups, bastion.TeamGroupPrefix+name)
 	}

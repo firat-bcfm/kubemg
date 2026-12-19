@@ -542,11 +542,11 @@ func auditMessage(event bastion.Event, denied bool) string {
 		// A DELETE is KubeMG withdrawing a confirmation the cluster showed to be
 		// wrong; nobody did it, so no name is put to it.
 		if event.Method == http.MethodDelete {
-			fmt.Fprintf(&b, "KubeMG withdrew the confirmation of the team group %s for %s: the cluster's API server refused the agent the group",
+			fmt.Fprintf(&b, "KubeMG withdrew the confirmation of the group %s for %s: the cluster's API server refused the agent the group",
 				event.Name, event.Cluster)
 			return b.String()
 		}
-		fmt.Fprintf(&b, "%s confirmed the team groups %s for %s", event.Username, event.Name, event.Cluster)
+		fmt.Fprintf(&b, "%s confirmed the groups %s for %s", event.Username, event.Name, event.Cluster)
 		return b.String()
 	}
 	if denied {

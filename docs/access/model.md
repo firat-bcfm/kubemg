@@ -111,7 +111,7 @@ Without a prefix, an account named `system:serviceaccount:kube-system:backup-ope
 
 - **The prefix.** A kubemg account is always `kubemg:u:<username>` to the cluster.
 - **The username rule.** A new or renamed account may not contain `:` or a control character. A federated sign-in whose username claim breaks the rule is refused by name, not rewritten. Older accounts are left alone and listed in a warning at startup so you can rename them.
-- **The agent's permissions.** The agent may impersonate only the four `kubemg:` groups, plus `kubemg:g:<kubernetes-name>` for each team granted that cluster (named one by one), and no ServiceAccount.
+- **The agent's permissions.** The agent may impersonate only the five `kubemg:` groups, plus `kubemg:g:<kubernetes-name>` for each team granted that cluster (named one by one), and no ServiceAccount.
 
 If you bound a RoleBinding to a kubemg username directly (`kind: User, name: ada`), rebind it to `kubemg:u:ada`. Bindings to the `kubemg:` groups, which is how kubemg's own manifests grant access, are unaffected. kubemg's own fixed identities (`kubemg:alarm-watcher`, `kubemg:event-watcher`, `kubemg:shell-runner`) keep their names.
 
@@ -130,6 +130,7 @@ The role's meaning inside an agent-mode cluster comes from ClusterRoles and bind
 | `kubemg:view` | built-in `view` | Read-only on most namespaced resources. No write verbs. |
 | `kubemg:edit` | built-in `edit` | `view` plus create/update/delete on workloads and other namespaced resources. No cluster-scoped objects such as Nodes or ClusterRoles. |
 | `kubemg:cluster-admin` | built-in `cluster-admin` | Full control cluster-wide, including RBAC. |
+| `kubemg:readonly` | `kubemg-readonly` | Reading nodes, node metrics, persistent volumes and storage classes. Added to `kubemg:view` only for a `cluster-admin` whose call is [read-only](read-only.md), once the agent package is [confirmed](../clusters/agent.md#the-read-only-group). |
 | `kubemg:users` | CRD discovery, `kubemg-custom-resource-view`/`-edit`, `system:discovery` | Baseline on every call: list which CRDs exist, read (and, at `edit` or above, write) Gateway API and five Istio groups, and API discovery. |
 
 Browsing a custom resource from an operator outside those groups is a generic list and YAML editor with no RBAC to read or write it, unless an administrator adds that API group to `kubemg-custom-resource-view`/`-edit` and re-applies the manifests.

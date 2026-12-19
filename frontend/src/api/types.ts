@@ -2339,6 +2339,9 @@ export interface AgentInstall {
   /** The rest: granted, in this package, but not asserted until the package is
       re-applied and the re-apply confirmed. */
   waiting_team_groups: string[]
+  /** Whether an administrator confirmed the applied agent may assert
+      kubemg:readonly. Every package names it. */
+  read_only_group_confirmed: boolean
 }
 
 /** The team group state of a cluster after a re-apply was confirmed. */
@@ -2346,6 +2349,7 @@ export interface AgentTeamGroups {
   team_groups: string[]
   confirmed_team_groups: string[]
   waiting_team_groups: string[]
+  read_only_group_confirmed: boolean
 }
 
 /** A rotated agent credential: the package the agent now needs, and whether

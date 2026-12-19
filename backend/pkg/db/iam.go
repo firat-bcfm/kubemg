@@ -454,6 +454,17 @@ func (s *Store) ForgetAgentTeamGroup(ctx context.Context, clusterID uint, name s
 	return changed, err
 }
 
+// ForgetAgentReadOnlyGroup is ForgetAgentTeamGroup for `kubemg:readonly`.
+func (s *Store) ForgetAgentReadOnlyGroup(ctx context.Context, clusterID uint) (bool, error) {
+	res := s.gdb.WithContext(ctx).Model(&Cluster{}).
+		Where("id = ? AND agent_read_only_group", clusterID).
+		Update("agent_read_only_group", false)
+	if res.Error != nil {
+		return false, fmt.Errorf("forget agent read-only group: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
 // forgetAgentTeamGroup drops a group from a cluster's confirmed team groups.
 //
 // The list is read and written back under a lock on the cluster's row, as

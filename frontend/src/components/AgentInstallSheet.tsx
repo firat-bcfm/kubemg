@@ -201,13 +201,16 @@ export function AgentInstallSheet({
   )
 }
 
+/** Asserted beside view for an administrator who is reading only. */
+const READ_ONLY_GROUP = 'kubemg:readonly'
+
 function GroupList({ names }: { names: string[] }) {
   return (
     <>
       {names.map((name, i) => (
         <span key={name}>
           {i > 0 ? ', ' : null}
-          <code className="font-data">kubemg:g:{name}</code>
+          <code className="font-data">{name}</code>
         </span>
       ))}
     </>
@@ -225,6 +228,9 @@ function GroupList({ names }: { names: string[] }) {
  * claim. Nothing can observe the re-apply from here (the agent may not read its
  * own ClusterRole), so the administrator who ran it says so. What is confirmed
  * is the list this package shows, never more.
+ *
+ * `kubemg:readonly` takes the same step: every package names it, and until it is
+ * confirmed an administrator in read-only mode is shown no nodes.
  */
 export function TeamGroupsPanel({
   cluster,
@@ -238,9 +244,14 @@ export function TeamGroupsPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const teams = install.team_groups ?? []
-  const waiting = install.waiting_team_groups ?? []
-  const confirmed = install.confirmed_team_groups ?? []
-  if (teams.length === 0) return null
+  const readOnlyWaits = !install.read_only_group_confirmed
+  if (teams.length === 0 && !readOnlyWaits) return null
+
+  const asserted = (names: string[] | undefined) => (names ?? []).map((name) => `kubemg:g:${name}`)
+  const waitingTeams = asserted(install.waiting_team_groups)
+  const waiting = readOnlyWaits ? [...waitingTeams, READ_ONLY_GROUP] : waitingTeams
+  const confirmed = asserted(install.confirmed_team_groups)
+  if (!readOnlyWaits) confirmed.push(READ_ONLY_GROUP)
 
   const confirm = () => {
     setBusy(true)
@@ -254,11 +265,13 @@ export function TeamGroupsPanel({
   return (
     <section className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
       <h3 className="flex items-center gap-1 text-heading text-fg">
-        Team groups
-        <InfoTip
-          label="About Team groups"
-          tip="The cluster sees a group's members under this name, so a Role bound to it applies to the whole team."
-        />
+        Kubernetes groups
+        {teams.length > 0 ? (
+          <InfoTip
+            label="About Kubernetes groups"
+            tip="The cluster sees a group's members under this name, so a Role bound to it applies to the whole team."
+          />
+        ) : null}
       </h3>
       {confirmed.length > 0 ? (
         <p className="text-body text-muted">
@@ -268,7 +281,7 @@ export function TeamGroupsPanel({
       {waiting.length > 0 ? (
         <Notice tone="warn">
           Waiting for the agent re-apply: <GroupList names={waiting} />. Apply this package, then
-          confirm. Members keep their role meanwhile.
+          confirm. {waitingTeams.length > 0 ? 'Members keep their role meanwhile.' : 'Read-only mode hides nodes meanwhile.'}
         </Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}

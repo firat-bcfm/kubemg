@@ -81,6 +81,21 @@ func (s *tunnelStore) ForgetAgentTeamGroup(_ context.Context, clusterID uint, na
 	return changed, nil
 }
 
+func (s *tunnelStore) ForgetAgentReadOnlyGroup(_ context.Context, clusterID uint) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.forgetErr != nil {
+		return false, s.forgetErr
+	}
+	cluster, ok := s.clusters[clusterID]
+	if !ok {
+		return false, nil
+	}
+	changed := cluster.AgentReadOnlyGroup
+	cluster.AgentReadOnlyGroup = false
+	return changed, nil
+}
+
 func (s *tunnelStore) UserByID(_ context.Context, id uint) (*db.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
