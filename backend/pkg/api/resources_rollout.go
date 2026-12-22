@@ -480,7 +480,7 @@ func (s *server) rollbackWorkload(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": reason})
 		return
 	}
-	stripManagedFields(live)
+	dropManagedFields(live)
 
 	doc, err := json.Marshal(live)
 	if err != nil {

@@ -459,12 +459,15 @@ func renderObject(body []byte, kind objectKind) (objectView, error) {
 // stripManagedFields removes the server-side-apply bookkeeping and kubectl's
 // copy of the last applied manifest. Neither is part of the object an operator
 // is reading, and together they are usually most of the bytes.
+//
+// It is for what is shown and compared. An object read from the cluster and
+// about to be written back goes through dropManagedFields instead.
 func stripManagedFields(object map[string]any) {
 	metadata, ok := object["metadata"].(map[string]any)
 	if !ok {
 		return
 	}
-	delete(metadata, "managedFields")
+	dropManagedFields(object)
 
 	annotations, ok := metadata["annotations"].(map[string]any)
 	if !ok {
@@ -473,6 +476,16 @@ func stripManagedFields(object map[string]any) {
 	delete(annotations, lastAppliedAnnotation)
 	if len(annotations) == 0 {
 		delete(metadata, "annotations")
+	}
+}
+
+// dropManagedFields removes the server-side-apply bookkeeping alone, for a live
+// object an action changes and puts back. kubectl's last-applied copy has to
+// survive that write: without it the next `kubectl apply` cannot tell that a
+// field was deleted from the manifest, and leaves it on the object.
+func dropManagedFields(object map[string]any) {
+	if metadata, ok := object["metadata"].(map[string]any); ok {
+		delete(metadata, "managedFields")
 	}
 }
 

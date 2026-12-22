@@ -271,7 +271,7 @@ func (s *server) restartWorkload(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": reason})
 		return
 	}
-	stripManagedFields(object)
+	dropManagedFields(object)
 
 	body, err := json.Marshal(object)
 	if err != nil {
@@ -388,7 +388,7 @@ func (s *server) suspendWorkload(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": reason})
 		return
 	}
-	stripManagedFields(object)
+	dropManagedFields(object)
 
 	body, err := json.Marshal(object)
 	if err != nil {
@@ -553,7 +553,7 @@ func (s *server) setNodeSchedulable(c *gin.Context) {
 	}
 
 	stampSchedulable(object, req.Unschedulable)
-	stripManagedFields(object)
+	dropManagedFields(object)
 
 	body, err := json.Marshal(object)
 	if err != nil {
