@@ -1037,6 +1037,75 @@ func TestProxyStreamAuditsOpenAndClose(t *testing.T) {
 	}
 }
 
+// slowConnectStore holds up the write that records an agent as connected, the
+// way a busy database does.
+type slowConnectStore struct {
+	*tunnelStore
+	hold func()
+}
+
+func (s slowConnectStore) UpdateClusterAgent(ctx context.Context, id uint, state db.AgentState) error {
+	if state.Connected {
+		s.hold()
+	}
+	return s.tunnelStore.UpdateClusterAgent(ctx, id, state)
+}
+
+// An agent hangs up on a tunnel whose first frame is not the welcome. The
+// tunnel is in the registry before that frame is sent, with a database write in
+// between, so a call arriving then has to wait behind it. When it did not, a
+// busy cluster reconnected into the same gap again.
+func TestACallThatArrivesDuringTheHandshakeWaitsForTheWelcome(t *testing.T) {
+	h := newHarness(t)
+	h.addCluster(1, "prod-eu", "kmg_valid")
+	token := h.token(h.addUser(7, "ops", db.SystemRoleSuperAdmin))
+
+	answered := make(chan int, 1)
+	h.gateway.store = slowConnectStore{tunnelStore: h.store, hold: func() {
+		go func() {
+			req, _ := http.NewRequest(http.MethodGet,
+				h.server.URL+"/api/v1/clusters/1/proxy/api/v1/namespaces", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := h.server.Client().Do(req)
+			if err != nil {
+				answered <- 0
+				return
+			}
+			_ = resp.Body.Close()
+			answered <- resp.StatusCode
+		}()
+
+		// Wait for the call to be on the tunnel, then long enough for a writer
+		// that was already running to have sent it.
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if tunnel, ok := h.gateway.Registry().Get(1); ok {
+				tunnel.mu.Lock()
+				waiting := len(tunnel.pending)
+				tunnel.mu.Unlock()
+				if waiting > 0 {
+					break
+				}
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}}
+
+	// dialAgent fails the test when the first frame is not a welcome.
+	if _, err := h.dialAgent("kmg_valid", okResponse("{}")); err != nil {
+		t.Fatalf("dial agent: %v", err)
+	}
+	select {
+	case status := <-answered:
+		if status != http.StatusOK {
+			t.Fatalf("the waiting call was answered %d, want 200", status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the waiting call was never answered")
+	}
+}
+
 func TestSecondAgentDisplacesTheFirst(t *testing.T) {
 	h := newHarness(t)
 	h.addCluster(1, "prod-eu", "kmg_valid")

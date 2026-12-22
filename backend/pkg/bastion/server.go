@@ -276,6 +276,9 @@ func (s *Server) serveTunnel(
 		s.dropTunnel(tunnel, cluster, err)
 		return
 	}
+	// Only now does anything reach the wire. A call made since the tunnel was
+	// registered is already queued, and the writer takes the welcome first.
+	go tunnel.writeLoop()
 
 	err := tunnel.serve()
 	s.dropTunnel(tunnel, cluster, err)

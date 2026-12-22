@@ -191,14 +191,13 @@ type Tunnel struct {
 	closeErr  error
 }
 
-func newTunnel(conn *websocket.Conn, clusterID uint, clusterName string, hello Hello) *Tunnel {
-	return newTunnelLimited(conn, clusterID, clusterName, hello, maxResponseBody)
-}
-
-// newTunnelLimited is newTunnel with the one-response ceiling set.
+// newTunnelLimited builds a tunnel for an agent that has said hello, with the
+// one-response ceiling set. Its writer is not running yet: serveTunnel starts
+// writeLoop once the welcome is queued. The registry hands a tunnel to callers
+// before that, and an agent hangs up on one whose first frame is anything else.
 func newTunnelLimited(conn *websocket.Conn, clusterID uint, clusterName string, hello Hello, limit int) *Tunnel {
 	capabilities := negotiateCapabilities(hello.Capabilities)
-	t := &Tunnel{
+	return &Tunnel{
 		ClusterID:         clusterID,
 		ClusterName:       clusterName,
 		AgentVersion:      hello.AgentVersion,
@@ -216,11 +215,6 @@ func newTunnelLimited(conn *websocket.Conn, clusterID uint, clusterName string, 
 		streams:           map[string]*Stream{},
 		closed:            make(chan struct{}),
 	}
-	// The writer starts with the tunnel rather than with serve(), because the
-	// welcome frame is sent before serve() is ever called and a queue with
-	// nobody draining it is just a slower mutex.
-	go t.writeLoop()
-	return t
 }
 
 // Do sends a request down the tunnel and waits for the matching response. It
