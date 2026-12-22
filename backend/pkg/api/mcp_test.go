@@ -77,8 +77,12 @@ func attachAgent(t *testing.T, env *testEnv, cluster *db.Cluster, answer func(st
 			if text, ok := value.(string); ok {
 				body = []byte(text)
 			}
+			response := &bastion.Response{Status: status, Body: body}
+			if refusal, ok := value.(error); ok {
+				response = &bastion.Response{Error: refusal.Error()} // the agent's own, not the cluster's
+			}
 			if conn.WriteJSON(bastion.Message{Type: bastion.MessageResponse, ID: message.ID,
-				Response: &bastion.Response{Status: status, Body: body}}) != nil {
+				Response: response}) != nil {
 				return
 			}
 		}

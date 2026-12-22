@@ -157,9 +157,9 @@ func listResponse(c *gin.Context, payload gin.H) {
  * so a 410 on the opening page is a real error and is handed back as itself.
  *
  * `cont` is empty for a read starting at the first page, and carries a token for
- * one resuming after a caller has already inspected the opening page — which is
- * what the optional-resource and degrading reads below do to settle a 404 or a
- * 403 before paging.
+ * one resuming after a caller has already read the opening page. A refusal of
+ * the opening page is marked as such, which is what lets the optional-resource
+ * and degrading reads below tell a 404 or a 403 there from one further on.
  *
  * A page refused **for its size** (pageTooLarge) is asked again with half the
  * limit, and the smaller size is kept for the pages after it. The API server
@@ -200,7 +200,7 @@ func walkListPagesFrom[T any](fetch listPageFetcher, cont string, pageSize int, 
 			return pageWalk{truncated: true}, true
 		}
 		if status < 200 || status >= 300 {
-			return pageWalk{status: status, body: body}, true
+			return pageWalk{status: status, body: body, opening: first}, true
 		}
 
 		var page listPage[T]
@@ -240,6 +240,9 @@ type pageWalk struct {
 	tooLarge   bool
 	status     int
 	body       []byte
+	// opening is whether status answered the first page. A list that cannot be
+	// read at all is a different answer from one that broke off part way.
+	opening bool
 }
 
 // render writes whatever a walk found that the caller cannot ignore, and reports
@@ -329,25 +332,11 @@ func fetchOptionalList[T any](s *server, c *gin.Context, user *db.User, cluster 
 	grant db.UserClusterAccess, paths []string, out *[]T,
 ) (found bool, ok bool) {
 	for _, path := range paths {
-		resp, callOK := s.callResource(c, user, cluster, grant, pagedPath(path, listPageSize, ""))
-		if !callOK {
-			return false, false
-		}
-		if resp.Status == http.StatusNotFound {
+		walk, walkOK := walkListPagesFrom(
+			pageFetcher(s, c, user, cluster, grant, path), "", pageSizeFor(path), out)
+		if walkOK && walk.opening && walk.status == http.StatusNotFound {
 			continue
 		}
-
-		var page listPage[T]
-		if !s.decodeResource(c, resp, &page) {
-			return false, false
-		}
-		*out = append(*out, page.Items...)
-
-		if page.Metadata.Continue == "" {
-			return true, true
-		}
-		walk, walkOK := walkListPages(
-			pageFetcher(s, c, user, cluster, grant, path), page.Metadata.Continue, out)
 		if !walkOK || !walk.render(c) {
 			return false, false
 		}
@@ -366,25 +355,11 @@ func fetchOptionalList[T any](s *server, c *gin.Context, user *db.User, cluster 
 func fetchDegradingList[T any](s *server, c *gin.Context, user *db.User, cluster *db.Cluster,
 	grant db.UserClusterAccess, path string, out *[]T,
 ) (available bool, reason string, ok bool) {
-	resp, callOK := s.callResource(c, user, cluster, grant, pagedPath(path, listPageSize, ""))
-	if !callOK {
-		return false, "", false
+	walk, walkOK := walkListPagesFrom(
+		pageFetcher(s, c, user, cluster, grant, path), "", pageSizeFor(path), out)
+	if walkOK && walk.opening && walk.status == http.StatusForbidden {
+		return false, kubeErrorMessage(walk.body, walk.status), true
 	}
-	if resp.Status == http.StatusForbidden {
-		return false, kubeErrorMessage(resp.Body, resp.Status), true
-	}
-
-	var page listPage[T]
-	if !s.decodeResource(c, resp, &page) {
-		return false, "", false
-	}
-	*out = append(*out, page.Items...)
-
-	if page.Metadata.Continue == "" {
-		return true, "", true
-	}
-	walk, walkOK := walkListPages(
-		pageFetcher(s, c, user, cluster, grant, path), page.Metadata.Continue, out)
 	if !walkOK || !walk.render(c) {
 		return false, "", false
 	}

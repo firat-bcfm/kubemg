@@ -2,8 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -374,5 +377,58 @@ func TestPageSizeFor(t *testing.T) {
 		if got := pageSizeFor(path); got != want {
 			t.Errorf("pageSizeFor(%q) = %d, want %d", path, got, want)
 		}
+	}
+}
+
+// Two reads settle a missing or a refused resource on their opening page. That
+// page has to be halved when it is too large to carry, like every other (#401),
+// and a 404 or a 403 there has to go on meaning what it did.
+func TestAnOpeningPageRefusedForItsSizeIsAskedAgain(t *testing.T) {
+	tooLarge := errors.New("response from the API server is too large to tunnel")
+	items := map[string]any{"items": []any{map[string]any{
+		"metadata": map[string]any{"name": "found-it", "namespace": "shop"},
+	}}}
+
+	for _, tc := range []struct {
+		name, route, resource string
+		answer                func(limit int) (int, any)
+		want                  string
+	}{
+		{"optional, too large", "/horizontalpodautoscalers", "horizontalpodautoscalers", func(limit int) (int, any) {
+			if limit > 60 {
+				return 0, tooLarge
+			}
+			return http.StatusOK, items
+		}, `"found-it"`},
+		{"optional, not served", "/horizontalpodautoscalers", "horizontalpodautoscalers", func(int) (int, any) {
+			return http.StatusNotFound, map[string]any{"message": "not found"}
+		}, `"available":false`},
+		{"degrading, too large", "/networkpolicies/coverage", "networkpolicies", func(limit int) (int, any) {
+			if limit > 60 {
+				return 0, tooLarge
+			}
+			return http.StatusOK, items
+		}, `"available":true`},
+		{"degrading, refused", "/networkpolicies/coverage", "networkpolicies", func(int) (int, any) {
+			return http.StatusForbidden, map[string]any{"message": "no policies for you"}
+		}, `no policies for you`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newTestEnv(t)
+			admin := env.store.addUser("admin", "secret123", "admin")
+			cluster := env.store.addAgentCluster("edge", "dev", "agent-token")
+			attachAgent(t, env, cluster, func(path string, query url.Values) (int, any) {
+				if strings.HasSuffix(path, "/"+tc.resource) {
+					limit, _ := strconv.Atoi(query.Get("limit"))
+					return tc.answer(limit)
+				}
+				return emptyCluster(path, query)
+			})
+			rec := env.do(t, http.MethodGet,
+				"/api/v1/clusters/"+itoa(cluster.ID)+"/resources"+tc.route+"?namespace=shop", env.tokenFor(t, admin), nil)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
+				t.Fatalf("status %d, want 200 with %s: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
 	}
 }
