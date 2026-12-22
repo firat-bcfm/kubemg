@@ -235,6 +235,40 @@ func TestBuildRolloutRevisionsOmitsPodCountsForControllerRevisions(t *testing.T)
 	}
 }
 
+// Until a rollout completes, a StatefulSet's `currentRevision` still names the
+// revision it is leaving. The one its spec asks for is `updateRevision`, so a
+// rollout stuck on a bad image is rolled back to the revision `currentRevision`
+// names - which must therefore not be refused as already running.
+func TestStatefulSetRollsBackWhileItsRolloutIsStuck(t *testing.T) {
+	revKind := workloadRevisionKinds["statefulsets"]
+	live := map[string]any{
+		"status": map[string]any{"currentRevision": "web-good", "updateRevision": "web-bad"},
+	}
+	owned := []map[string]any{
+		{"metadata": map[string]any{"name": "web-good"}, "revision": float64(1)},
+		{"metadata": map[string]any{"name": "web-bad"}, "revision": float64(2)},
+	}
+
+	revisions := buildRolloutRevisions(revKind, live, owned)
+	if len(revisions) != 2 {
+		t.Fatalf("revisions = %d, want 2", len(revisions))
+	}
+	if revisions[0].Name != "web-bad" || !revisions[0].Current {
+		t.Fatalf("revisions[0] = %+v, want web-bad marked current", revisions[0])
+	}
+	if revisions[1].Name != "web-good" || revisions[1].Current {
+		t.Fatalf("revisions[1] = %+v, want web-good not current", revisions[1])
+	}
+
+	target, status, msg := resolveRollbackTarget(revisions, owned, revKind.style, 1)
+	if status != 0 || stringField(target, "metadata", "name") != "web-good" {
+		t.Fatalf("back to web-good: status = %d, msg = %q, target = %v", status, msg, target)
+	}
+	if _, status, _ := resolveRollbackTarget(revisions, owned, revKind.style, 2); status != http.StatusConflict {
+		t.Fatalf("to the revision already in the spec: status = %d, want 409", status)
+	}
+}
+
 // A DaemonSet's status carries no field naming its current revision at all,
 // so the newest revision — the one either controller would have just
 // created, since both only ever move forward — is what stands in.

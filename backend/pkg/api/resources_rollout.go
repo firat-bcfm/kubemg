@@ -324,14 +324,19 @@ func buildRolloutRevisions(revKind workloadRevisionKind, live map[string]any, ow
 // currentRevisionOf reads which revision a live workload is running. A
 // Deployment and its current ReplicaSet share the exact same annotation, so
 // the number is read straight off the Deployment rather than hashed from its
-// pod template. A StatefulSet names its current ControllerRevision by name in
-// its own status; a DaemonSet's status carries neither, which
-// buildRolloutRevisions' fallback covers.
+// pod template. A StatefulSet names two ControllerRevisions in its own status:
+// `updateRevision` is the one its spec asks for, and `currentRevision` stays on
+// the one it is leaving until a rollout completes. The first is read, because a
+// rollback has to be possible while a rollout is stuck. A DaemonSet's status
+// carries neither, which buildRolloutRevisions' fallback covers.
 func currentRevisionOf(style revisionStyle, live map[string]any) (number int, name string) {
 	if style == replicaSetRevisions {
 		v := stringField(live, "metadata", "annotations", deploymentRevisionAnnotation)
 		n, _ := strconv.Atoi(v)
 		return n, ""
+	}
+	if name := stringField(live, "status", "updateRevision"); name != "" {
+		return 0, name
 	}
 	return 0, stringField(live, "status", "currentRevision")
 }
