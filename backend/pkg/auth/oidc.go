@@ -71,6 +71,13 @@ func discover(ctx context.Context, issuer string) (*oidc.Provider, error) {
 	}
 
 	provider, err := oidc.NewProvider(ctx, issuer)
+	// The issuer is saved without a trailing slash, and some providers state
+	// theirs with one, which has to match exactly. Asking again in the stated
+	// form keeps the comparison exact, and tokens are then held to it.
+	var mismatch *oidc.IssuerMismatchError
+	if errors.As(err, &mismatch) && mismatch.Discovered == issuer+"/" {
+		provider, err = oidc.NewProvider(ctx, mismatch.Discovered)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("discover issuer %q: %w", issuer, err)
 	}

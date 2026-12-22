@@ -57,3 +57,31 @@ func TestUnofferedScopesTrustsAnIssuerThatAdvertisesNothing(t *testing.T) {
 		t.Fatalf("got %v, want [groups]", got)
 	}
 }
+
+// Auth0 and others state an issuer that ends in a slash. The saved one never
+// does, and the two have to match exactly for discovery to succeed.
+func TestCheckOIDCAcceptsAnIssuerThatEndsInASlash(t *testing.T) {
+	for suffix, ok := range map[string]bool{"": true, "/": true, "/other": false} {
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/.well-known/openid-configuration" {
+				http.NotFound(w, r)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer":                 srv.URL + suffix,
+				"authorization_endpoint": srv.URL + "/authorize",
+				"token_endpoint":         srv.URL + "/token",
+				"jwks_uri":               srv.URL + "/keys",
+			})
+		}))
+		config := &db.SSOProviderConfig{Protocol: db.ProtocolOIDC, ClientID: "kubemg", IssuerURL: srv.URL + "/"}
+		config.Normalize()
+		_, checkErr := CheckOIDC(context.Background(), config)
+		_, clientErr := NewOIDCClient(context.Background(), config, "https://kubemg.example.com/callback")
+		srv.Close()
+		if (checkErr == nil) != ok || (clientErr == nil) != ok {
+			t.Errorf("an issuer stated as host%q: check err %v, sign-in err %v, want success %v", suffix, checkErr, clientErr, ok)
+		}
+	}
+}
