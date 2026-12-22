@@ -38,6 +38,7 @@ Install from a [registered repository](#chart-repositories). The version is reso
 - Built-in kinds are merged so fields added by other controllers (an injected sidecar, an allocated `clusterIP`) survive. Custom resources get a JSON merge patch.
 - A field the chart stopped rendering is removed. A field the chart never wrote is left alone.
 - Writes carry the object's `resourceVersion`, so a concurrent change gives `409` instead of being overwritten.
+- Upgrade hooks run around it, as install hooks do on an install. A hook the chart declares for installs alone is not run again.
 - Objects the previous revision wrote and this one does not are deleted last. A failed delete there does not fail the upgrade.
 
 ??? info "Why it works this way"

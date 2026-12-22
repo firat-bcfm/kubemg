@@ -168,6 +168,58 @@ func TestHooksAreSplitOutOfTheReleaseAndOrderedByWeight(t *testing.T) {
 	}
 }
 
+// A hook that seeds a database on install must not seed it again on every
+// upgrade, and one that migrates it on upgrade has nothing to migrate yet on
+// install.
+func TestAHookRunsOnlyInThePhaseItsChartNames(t *testing.T) {
+	hook := func(name, events string) string {
+		return "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: " + name + "\n" +
+			"  annotations:\n    \"helm.sh/hook\": " + events + "\n"
+	}
+	loaded := testChart(map[string]string{
+		"a.yaml":  hook("a-pre-install", "pre-install"),
+		"b.yaml":  hook("b-pre-upgrade", "pre-upgrade"),
+		"c.yaml":  hook("c-pre-both", "pre-install,pre-upgrade"),
+		"d.yaml":  hook("d-post-install", "post-install"),
+		"e.yaml":  hook("e-post-upgrade", "post-upgrade"),
+		"f.yaml":  hook("f-crossed", "pre-install,post-upgrade"),
+		"cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\n",
+	}, nil)
+	names := func(objects []Object) string {
+		out := []string{}
+		for _, object := range objects {
+			out = append(out, object.Name)
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+
+	for _, tc := range []struct {
+		install   bool
+		pre, post string
+	}{
+		{true, "a-pre-install c-pre-both f-crossed", "d-post-install"},
+		{false, "b-pre-upgrade c-pre-both", "e-post-upgrade f-crossed"},
+	} {
+		rendered, err := Render(loaded, nil, ReleaseMeta{
+			Name: "app", Namespace: "team-a", Revision: 1, IsInstall: tc.install,
+		}, chartutil.DefaultCapabilities)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		if got := names(rendered.PreInstall); got != tc.pre {
+			t.Errorf("install=%v: before the release: %q, want %q", tc.install, got, tc.pre)
+		}
+		if got := names(rendered.PostInstall); got != tc.post {
+			t.Errorf("install=%v: after the release: %q, want %q", tc.install, got, tc.post)
+		}
+		// `helm get hooks` shows what the chart declares, not what ran.
+		if got := len(storedHooksOf(rendered)); got != 6 {
+			t.Errorf("install=%v: the release records %d hooks, want all 6", tc.install, got)
+		}
+	}
+}
+
 func TestATestHookIsNotRun(t *testing.T) {
 	// `helm test` is a separate command an operator invokes deliberately.
 	// Running one as part of an install would be this console doing something

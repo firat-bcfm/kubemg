@@ -182,8 +182,8 @@ func storedChartOf(loaded *chart.Chart) *StoredChart {
 // storedHooksOf records the hooks the render produced, whether or not they were
 // applied. `helm get hooks` shows what the chart declares, not what ran.
 func storedHooksOf(rendered *Rendered) []StoredHook {
-	hooks := make([]StoredHook, 0, len(rendered.PreInstall)+len(rendered.PostInstall))
-	for _, object := range append(append([]Object{}, rendered.PreInstall...), rendered.PostInstall...) {
+	hooks := make([]StoredHook, 0, len(rendered.Hooks))
+	for _, object := range rendered.Hooks {
 		hooks = append(hooks, StoredHook{
 			Name:     object.Name,
 			Kind:     object.Kind,

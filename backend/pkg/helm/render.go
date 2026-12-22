@@ -3,6 +3,7 @@ package helm
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,6 +109,9 @@ type Rendered struct {
 	// because when they run is the whole of what makes them hooks.
 	PreInstall  []Object
 	PostInstall []Object
+	// Hooks is every install and upgrade hook the chart declares, including the
+	// ones this render's phase does not run. It is what the release records.
+	Hooks []Object
 
 	// Manifest is what the release records: the objects, in order, as one
 	// document. It is what a later upgrade diffs against and what a rollback
@@ -189,10 +193,10 @@ func Render(loaded *chart.Chart, values map[string]any,
 	if rendered.CRDs, err = crdsOf(loaded); err != nil {
 		return nil, err
 	}
-	rendered.PreInstall, rendered.PostInstall = hookObjects(hooks, meta)
+	rendered.PreInstall, rendered.PostInstall, rendered.Hooks = hookObjects(hooks, meta)
 
 	if len(rendered.Objects) == 0 && len(rendered.CRDs) == 0 &&
-		len(rendered.PreInstall) == 0 && len(rendered.PostInstall) == 0 {
+		len(rendered.Hooks) == 0 {
 		return nil, fmt.Errorf("this chart rendered no objects with the values it was given")
 	}
 	return rendered, nil
@@ -291,7 +295,14 @@ func crdsOf(loaded *chart.Chart) ([]Object, error) {
 // not waited on**, and the events this does not implement at all — `test`,
 // every `-delete` and `-rollback` phase — are dropped rather than run at the
 // wrong time. Both facts are stated on the response, not discovered afterwards.
-func hookObjects(hooks []*release.Hook, meta ReleaseMeta) (pre, post []Object) {
+//
+// An install runs only the install phases and an upgrade only the upgrade ones;
+// declared has both, for the record the release keeps.
+func hookObjects(hooks []*release.Hook, meta ReleaseMeta) (pre, post, declared []Object) {
+	before, after := release.HookPreUpgrade, release.HookPostUpgrade
+	if meta.IsInstall {
+		before, after = release.HookPreInstall, release.HookPostInstall
+	}
 	for _, hook := range hooks {
 		if hook == nil {
 			continue
@@ -308,29 +319,27 @@ func hookObjects(hooks []*release.Hook, meta ReleaseMeta) (pre, post []Object) {
 		object.Events = hookEvents(hook)
 
 		switch {
-		case hasHookEvent(hook, release.HookPreInstall, release.HookPreUpgrade):
+		case hasHookEvent(hook, before):
 			pre = append(pre, object)
-		case hasHookEvent(hook, release.HookPostInstall, release.HookPostUpgrade):
+		case hasHookEvent(hook, after):
 			post = append(post, object)
+		case !hasHookEvent(hook, release.HookPreInstall, release.HookPostInstall,
+			release.HookPreUpgrade, release.HookPostUpgrade):
+			continue
 		}
+		declared = append(declared, object)
 	}
 
 	sort.SliceStable(pre, func(i, j int) bool { return pre[i].Weight < pre[j].Weight })
 	sort.SliceStable(post, func(i, j int) bool { return post[i].Weight < post[j].Weight })
-	return pre, post
+	return pre, post, declared
 }
 
-// hasHookEvent reports whether a hook runs at any of the given phases, narrowed
-// by whether this is an install or an upgrade at the caller.
+// hasHookEvent reports whether a hook runs at any of the given phases.
 func hasHookEvent(hook *release.Hook, wanted ...release.HookEvent) bool {
-	for _, event := range hook.Events {
-		for _, want := range wanted {
-			if event == want {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(hook.Events, func(event release.HookEvent) bool {
+		return slices.Contains(wanted, event)
+	})
 }
 
 // hookEvents names a hook's phases for the report, so an operator reading it
