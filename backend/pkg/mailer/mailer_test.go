@@ -3,6 +3,7 @@ package mailer
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"net/mail"
 	"strings"
@@ -145,5 +146,49 @@ func TestSendRefusesABadRecipient(t *testing.T) {
 	err := Send(context.Background(), config, Message{To: "a@b.c\r\nBcc: x@y.z", Subject: "s", Body: "b"})
 	if err == nil || !strings.Contains(err.Error(), "recipient") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// One refused address says nothing about the next, a relay that is shutting
+// down does. A caller mailing many people has to be able to tell them apart.
+func TestSendTellsARefusedRecipientFromAFailingRelay(t *testing.T) {
+	for reply, recipient := range map[string]bool{
+		"550 no such user":           true,
+		"450 mailbox busy":           true,
+		"421 closing the connection": false,
+	} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			reader := bufio.NewReader(conn)
+			_, _ = conn.Write([]byte("220 fake\r\n"))
+			for {
+				line, err := reader.ReadString('\n')
+				if err != nil {
+					return
+				}
+				answer := "250 ok"
+				if strings.HasPrefix(line, "RCPT") {
+					answer = reply
+				}
+				_, _ = conn.Write([]byte(answer + "\r\n"))
+			}
+		}()
+		config := Config{
+			Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, Security: SecurityNone, From: "kubemg@example.com",
+		}
+		err = Send(context.Background(), config, Message{To: "gone@example.com", Subject: "s", Body: "b"})
+		_ = listener.Close()
+		var refused *RecipientError
+		if err == nil || errors.As(err, &refused) != recipient {
+			t.Errorf("%s: err = %v, recipient refusal = %v, want %v", reply, err, !recipient, recipient)
+		}
 	}
 }

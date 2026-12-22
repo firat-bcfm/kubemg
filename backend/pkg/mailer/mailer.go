@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,13 @@ type Message struct {
 	Body    string
 }
 
+// RecipientError is a refusal of one address: the relay is working, and mail to
+// somebody else may well go through.
+type RecipientError struct{ err error }
+
+func (e *RecipientError) Error() string { return e.err.Error() }
+func (e *RecipientError) Unwrap() error { return e.err }
+
 // Send delivers msg through the relay. The error says what the relay answered,
 // in its own words, because that is what an administrator debugging a relay
 // needs to read.
@@ -103,7 +111,7 @@ func Send(ctx context.Context, config Config, msg Message) error {
 	from, _ := parseAddress(config.From)
 	to, err := parseAddress(msg.To)
 	if err != nil {
-		return fmt.Errorf("the recipient address: %w", err)
+		return &RecipientError{fmt.Errorf("the recipient address: %w", err)}
 	}
 	data, err := compose(from, to, msg.Subject, msg.Body, time.Now())
 	if err != nil {
@@ -161,7 +169,13 @@ func Send(ctx context.Context, config Config, msg Message) error {
 		return fmt.Errorf("the relay refused the sender: %w", err)
 	}
 	if err := client.Rcpt(to.Address); err != nil {
-		return fmt.Errorf("the relay refused the recipient: %w", err)
+		refused := fmt.Errorf("the relay refused the recipient: %w", err)
+		// 421 is the relay closing the connection, whoever the mail is for.
+		var reply *textproto.Error
+		if errors.As(err, &reply) && reply.Code != 421 {
+			return &RecipientError{refused}
+		}
+		return refused
 	}
 	writer, err := client.Data()
 	if err != nil {

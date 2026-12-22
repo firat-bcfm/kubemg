@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -530,5 +531,46 @@ func TestAForcedExpiryIsMailedAsSuch(t *testing.T) {
 	sent := relay.all()
 	if len(sent) != 1 || !strings.Contains(sent[0].Subject, "administrator") {
 		t.Fatalf("forced expiry mail = %+v", sent)
+	}
+}
+
+// Three addresses the relay refuses used to end every pass before it reached
+// anybody listed after them, who were then locked out without a warning.
+func TestPasswordRemindersGoPastRefusedAddresses(t *testing.T) {
+	config := db.SMTPConfig{Host: "127.0.0.1", Port: 1, Security: "none", From: "k@example.com"}
+	// A real refusal: the mailer turns this address down before it connects.
+	refused := mailer.Send(t.Context(), smtpMailerConfig(&config), mailer.Message{To: "nobody", Subject: "s", Body: "b"})
+
+	for name, tc := range map[string]struct {
+		failure  error
+		attempts int
+	}{
+		"refused addresses":  {refused, 6},
+		"a relay that fails": {errors.New("connection refused"), passwordNoticeMaxFailures},
+	} {
+		attempts := 0
+		env := newTestEnvWith(t, func(o *Options) {
+			o.MailSender = func(context.Context, mailer.Config, mailer.Message) error {
+				attempts++
+				return tc.failure
+			}
+		})
+		admin := env.store.addUser("root", "admin-password", db.RoleAdmin)
+		setPasswordPolicy(t, env, admin, 30)
+		for i := range 6 {
+			user := env.store.addUser("user-"+itoa(uint(i)), "password-1", db.RoleUser)
+			user.Email = user.Username + "@example.com"
+			user.PasswordChangedAt = daysAgo(28)
+		}
+		relay := config
+		env.store.smtp = &relay
+		attempts = 0
+		(&server{store: env.store, instanceID: "me", mail: func(context.Context, mailer.Config, mailer.Message) error {
+			attempts++
+			return tc.failure
+		}}).sendPasswordNotices(t.Context())
+		if attempts != tc.attempts {
+			t.Errorf("%s: %d accounts were tried, want %d", name, attempts, tc.attempts)
+		}
 	}
 }

@@ -38,7 +38,8 @@ const (
 	passwordNoticeInterval = time.Hour
 	passwordNoticeLeaseTTL = 3 * passwordNoticeInterval
 	// passwordNoticeMaxFailures ends a pass early: the relay is the same for
-	// everyone, so a relay that refused three in a row will refuse the rest.
+	// everyone, so a relay that failed three in a row will fail the rest. A
+	// refused address is not counted, since it says nothing about the next one.
 	passwordNoticeMaxFailures = 3
 	passwordNoticeSendTimeout = 45 * time.Second
 )
@@ -144,7 +145,10 @@ func (s *server) sendPasswordNotices(ctx context.Context) {
 		err := s.mail(sendCtx, config, msg)
 		cancel()
 		if err != nil {
-			failures++
+			var refused *mailer.RecipientError
+			if !errors.As(err, &refused) {
+				failures++
+			}
 			s.log().Warn("could not mail a password reminder",
 				slog.String("username", account.Username), slog.String("error", err.Error()))
 			continue
