@@ -195,6 +195,9 @@ connection — so it fails here, with the fix named.
 {{- if not (or .Values.database.password .Values.database.existingSecret) -}}
 {{- fail "no database password: set database.existingSecret (preferred) or database.password. The chart does not generate one, because a password generated at render time changes on every render and PostgreSQL only reads it once." -}}
 {{- end -}}
+{{- if not (has .Values.tls.mode (list "passthrough" "edge")) -}}
+{{- fail (printf "tls.mode must be passthrough or edge (got %q): any other value would be served as edge, which is plain HTTP from this pod." (toString .Values.tls.mode)) -}}
+{{- end -}}
 {{- if and (not (include "kubemg.passthrough" .)) .Values.tls.existingSecret -}}
 {{- fail "tls.existingSecret is set in edge mode, where this pod serves plain HTTP and never presents it. Put the certificate on the ingress (ingress.tlsSecretName), or use tls.mode=passthrough." -}}
 {{- end -}}

@@ -43,6 +43,13 @@ tests:
       - failedTemplate:
           errorPattern: both set; choose one
 
+  - it: refuses a TLS mode it does not know, rather than serving plain HTTP
+    set:
+      tls.mode: Passthrough
+    asserts:
+      - failedTemplate:
+          errorPattern: tls.mode must be passthrough or edge
+
   - it: refuses to invent a database password
     set:
       database.password: ""
