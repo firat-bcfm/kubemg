@@ -129,7 +129,7 @@ spec:
 
 ```bash
 helm upgrade kubemg oci://ghcr.io/kubemg/charts/kubemg --namespace kubemg \
-  --reuse-values --set tls.existingSecret=kubemg-tls
+  --reset-then-reuse-values --set tls.existingSecret=kubemg-tls
 ```
 
 What agents are told to trust then depends on who issued it:
@@ -335,8 +335,14 @@ within a minute.
 
 ```bash
 helm upgrade kubemg oci://ghcr.io/kubemg/charts/kubemg \
-  --version <new> --namespace kubemg --reuse-values
+  --version <new> --namespace kubemg --reset-then-reuse-values
 ```
+
+`--reset-then-reuse-values` (Helm 3.14 or later) keeps the values you set and
+takes the new version's defaults for the rest. `--reuse-values` keeps the old
+version's defaults too, so a setting the new chart added is missing, and the
+chart refuses to render without it. On an older Helm, pass your values file
+with `-f` instead.
 
 The schema migrates when the new pod boots. See [Upgrading](upgrading.md) for
 agent compatibility.

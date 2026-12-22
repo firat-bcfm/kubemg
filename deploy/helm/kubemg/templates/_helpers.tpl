@@ -179,6 +179,12 @@ somewhere less obvious — at an agent's handshake, a kubeconfig, or a database
 connection — so it fails here, with the fix named.
 */}}
 {{- define "kubemg.validate" -}}
+{{- /* `--reuse-values` renders with the values of the installed chart alone, so a
+section this version added is missing rather than at its default. It is the
+first check because the ones after it, and the templates, read those sections. */ -}}
+{{- if not (and (hasKey .Values.agent "endpoint") (hasKey .Values.database "pool")) -}}
+{{- fail "these values come from an older version of this chart and lack settings this one added. Upgrade with --reset-then-reuse-values (Helm 3.14 or later) instead of --reuse-values: it keeps what you set and takes the new defaults." -}}
+{{- end -}}
 {{- if not .Values.publicURL -}}
 {{- fail "publicURL is required: it is the address every agent dials, and the certificate KubeMG mints covers its host. Set it to the https:// address this install will be reached on." -}}
 {{- end -}}

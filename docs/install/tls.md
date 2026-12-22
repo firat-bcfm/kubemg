@@ -136,7 +136,7 @@ Only these two pairs are recognised, in this order:
 
     ```bash
     helm upgrade --install kubemg oci://ghcr.io/kubemg/charts/kubemg \
-      --reuse-values --set tls.existingSecret=kubemg-tls
+      --reset-then-reuse-values --set tls.existingSecret=kubemg-tls
     ```
 
     See [Kubernetes](kubernetes.md#tls) for the modes. The container runs as

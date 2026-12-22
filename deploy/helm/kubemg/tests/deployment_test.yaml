@@ -29,6 +29,22 @@ tests:
       - failedTemplate:
           errorPattern: must be an https:// URL
 
+  # What --reuse-values from an older chart renders with: that chart's values,
+  # where a section added since is missing.
+  - it: names the upgrade flag when a section older values lack is missing
+    set:
+      agent.endpoint: null
+    asserts:
+      - failedTemplate:
+          errorPattern: --reset-then-reuse-values
+
+  - it: names the upgrade flag when the database pool is missing
+    set:
+      database.pool: null
+    asserts:
+      - failedTemplate:
+          errorPattern: --reset-then-reuse-values
+
   - it: refuses to render with no database at all
     set:
       database.host: ""
