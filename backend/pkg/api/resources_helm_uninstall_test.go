@@ -200,3 +200,36 @@ func TestUninstallRefusesAReleaseNameThatIsNotOne(t *testing.T) {
 		t.Fatalf("expected status %d, got %d (%s)", http.StatusBadRequest, rec.Code, rec.Body.String())
 	}
 }
+
+// An object goes with its definition. Counted as left behind, it kept its
+// release from ever being uninstalled. Everything else a cluster does not
+// resolve may still be there, and has to go on blocking.
+func TestAnObjectWhoseDefinitionWasDeletedCountsAsRemoved(t *testing.T) {
+	discovery := &clusterDiscovery{
+		resources: map[string]map[string]apiResource{
+			"v1":                   {"ConfigMap": {Plural: "configmaps", Namespaced: true}},
+			"policy/v1":            {"PodDisruptionBudget": {Plural: "poddisruptionbudgets", Namespaced: true}},
+			"moved.example.com/v2": {"Widget": {Plural: "widgets", Namespaced: true}},
+			"half.example.com/v1":  {"Other": {Plural: "others", Namespaced: true}},
+		},
+		unread: map[string]bool{"down.example.com/v1": true},
+	}
+	for _, tc := range []struct {
+		name, apiVersion, kind, action string
+	}{
+		{"the whole group is gone", "example.com/v1", "Widget", actionDeleted},
+		{"the kind is gone from its group", "half.example.com/v1", "Widget", actionDeleted},
+		{"the kind is served in another version", "moved.example.com/v1", "Widget", actionSkipped},
+		{"the group could not be read", "down.example.com/v1", "Widget", actionSkipped},
+		{"a built-in version was retired", "policy/v1beta1", "PodDisruptionBudget", actionSkipped},
+		{"a built-in group was retired", "extensions/v1beta1", "Ingress", actionSkipped},
+		{"a group Kubernetes owns", "networking.k8s.io/v1beta1", "Ingress", actionSkipped},
+		{"a core kind", "v1", "Widget", actionSkipped},
+	} {
+		object := helm.Object{APIVersion: tc.apiVersion, Kind: tc.kind, Name: "x", Namespace: "shop"}
+		report := (&server{}).removeObject(nil, nil, nil, db.UserClusterAccess{}, discovery, object)
+		if report.Action != tc.action || report.Message == "" {
+			t.Errorf("%s: %s %q, want %s and a reason", tc.name, report.Action, report.Message, tc.action)
+		}
+	}
+}

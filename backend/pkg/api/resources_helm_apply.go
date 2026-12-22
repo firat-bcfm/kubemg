@@ -110,6 +110,30 @@ type clusterDiscovery struct {
 	capabilities *chartutil.Capabilities
 	// resources is groupVersion -> Kind -> resource.
 	resources map[string]map[string]apiResource
+	// unread is the group-versions the cluster lists and would not describe.
+	unread map[string]bool
+}
+
+// gone reports that a kind's definition has been deleted, and every object of it
+// with it. It is only ever said of a custom resource, and only when every
+// version of its group was read: a built-in version that was retired, like
+// policy/v1beta1, stops being served while its objects live on under another.
+func (d *clusterDiscovery) gone(apiVersion, kind string) bool {
+	group, _, ok := strings.Cut(apiVersion, "/")
+	if !ok || !strings.Contains(group, ".") || strings.HasSuffix(group, ".k8s.io") {
+		return false
+	}
+	for unread := range d.unread {
+		if strings.HasPrefix(unread, group+"/") {
+			return false
+		}
+	}
+	for served, kinds := range d.resources {
+		if _, ok := kinds[kind]; ok && strings.HasPrefix(served, group+"/") {
+			return false
+		}
+	}
+	return true
 }
 
 // resolve finds how one kind is addressed.
@@ -260,7 +284,10 @@ func (s *server) discoverCluster(c *gin.Context, user *db.User, cluster *db.Clus
 		return nil, false
 	}
 
-	discovery := &clusterDiscovery{resources: make(map[string]map[string]apiResource, len(groupVersions))}
+	discovery := &clusterDiscovery{
+		resources: make(map[string]map[string]apiResource, len(groupVersions)),
+		unread:    map[string]bool{},
+	}
 	versions := make([]string, 0, len(groupVersions)*8)
 
 	for _, groupVersion := range groupVersions {
@@ -271,6 +298,7 @@ func (s *server) discoverCluster(c *gin.Context, user *db.User, cluster *db.Clus
 			// does not use it, and if it does the write will say so by name.
 			// A whole discovery that fails is a different matter and is caught
 			// by the two reads above.
+			discovery.unread[groupVersion] = true
 			continue
 		}
 		discovery.resources[groupVersion] = kinds
@@ -715,6 +743,13 @@ func (s *server) removeObject(c *gin.Context, user *db.User, cluster *db.Cluster
 
 	resource, err := discovery.resolve(object.APIVersion, object.Kind)
 	if err != nil {
+		if discovery.gone(object.APIVersion, object.Kind) {
+			// It went with its definition, which is the state asked for. Held
+			// against the release it would keep it from ever being uninstalled.
+			report.Action = actionDeleted
+			report.Message = "already gone - the cluster no longer has the definition of this kind"
+			return report
+		}
 		report.Action, report.Message = actionSkipped, err.Error()
 		return report
 	}
