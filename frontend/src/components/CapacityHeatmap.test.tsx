@@ -65,7 +65,8 @@ describe('CapacityHeatmap', () => {
     // Reserved, in use, limits — CPU first.
     expect(cells[1].textContent).toBe('-')
     expect(cells[1].getAttribute('title')).toContain('not measured')
-    expect(cells[0].textContent).toBe('0%')
+    // Where the sign goes is the reader's locale's to say.
+    expect(cells[0].textContent).toBe(new Intl.NumberFormat(undefined, { style: 'percent' }).format(0))
   })
 
   it('shades the cell past a threshold, and only that cell', () => {
