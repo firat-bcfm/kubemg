@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ShieldCheck, ShieldX, TriangleAlert } from 'lucide-react'
 import {
   askAccessReview,
@@ -181,10 +181,15 @@ export function AccessReviewPanel({
   // A new question invalidates the last answer. Leaving it on screen while the
   // fields under it have changed is how a panel comes to state a verdict about
   // something nobody asked.
+  // The cluster is part of the question, and an answer still on its way when any
+  // of it changes is an answer to the old one.
+  const question = useRef(0)
   useEffect(() => {
+    question.current += 1
     setResult(null)
     setError(null)
-  }, [subject, verb, resource, group, scope])
+    setAsking(false)
+  }, [cluster.id, subject, verb, resource, group, scope])
 
   function pickResource(next: string) {
     setResource(next)
@@ -197,29 +202,29 @@ export function AccessReviewPanel({
     const { resource: bare, subresource } = splitResource(resource)
     if (!subject.trim() || !bare) return
 
+    const asked = question.current
     setAsking(true)
     setError(null)
     try {
-      setResult(
-        await askAccessReview(cluster.id, {
-          subject: subject.trim(),
-          // The groups the impersonated identity carries. An authorizer decides
-          // on the union of a user and their groups, so a review that omitted
-          // them would answer "no" exactly where the real request succeeds —
-          // KubeMG's whole `view`/`edit`/`admin` model is group-based, and
-          // dropping them here would make every answer about it wrong.
-          groups: subject.trim() === identity?.subject ? identity.groups : undefined,
-          verb,
-          resource: bare,
-          subresource: subresource || undefined,
-          group: group.trim() || undefined,
-          namespace: scope || undefined,
-        }),
-      )
+      const answer = await askAccessReview(cluster.id, {
+        subject: subject.trim(),
+        // The groups the impersonated identity carries. An authorizer decides
+        // on the union of a user and their groups, so a review that omitted
+        // them would answer "no" exactly where the real request succeeds —
+        // KubeMG's whole `view`/`edit`/`admin` model is group-based, and
+        // dropping them here would make every answer about it wrong.
+        groups: subject.trim() === identity?.subject ? identity.groups : undefined,
+        verb,
+        resource: bare,
+        subresource: subresource || undefined,
+        group: group.trim() || undefined,
+        namespace: scope || undefined,
+      })
+      if (asked === question.current) setResult(answer)
     } catch (err) {
-      setError(errorMessage(err, 'The cluster could not answer that.'))
+      if (asked === question.current) setError(errorMessage(err, 'The cluster could not answer that.'))
     } finally {
-      setAsking(false)
+      if (asked === question.current) setAsking(false)
     }
   }
 
