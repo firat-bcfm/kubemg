@@ -3,9 +3,12 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
+	"github.com/kubemg/kubemg/backend/pkg/bastion"
 	"github.com/kubemg/kubemg/backend/pkg/db"
 )
 
@@ -238,5 +241,22 @@ func TestSelectAlarmEventsIsIdempotentAcrossPasses(t *testing.T) {
 	}
 	if got := selectAlarmEvents(1, items, watermarks, now); len(got) != 0 {
 		t.Fatalf("second pass delivered %v, want nothing - the mark has moved", candidateNames(got))
+	}
+}
+
+// A refusal decodes as a list with nothing in it. Taken for one, a cluster that
+// will not show its events reads as one with nothing wrong.
+func TestARefusedEventListIsNotAnEmptyOne(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusForbidden, http.StatusInternalServerError} {
+		var proxy *bastion.Proxy
+		env := newTestEnvWith(t, func(opts *Options) { proxy = opts.Proxy })
+		cluster := env.store.addAgentCluster("edge", "dev", "agent-token")
+		attachAgent(t, env, cluster, func(string, url.Values) (int, any) {
+			return status, map[string]any{"kind": "Status", "message": "no", "code": status}
+		})
+		_, read := (&server{proxy: proxy}).listAlarmEvents(context.Background(), *cluster)
+		if want := status == http.StatusOK; read != want {
+			t.Errorf("status %d: read = %v, want %v", status, read, want)
+		}
 	}
 }

@@ -308,6 +308,14 @@ func (s *server) listAlarmEvents(ctx context.Context, cluster db.Cluster) ([]eve
 		}
 		return nil, false
 	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		// Decoded, a refusal is an empty list: a cluster with nothing wrong in it.
+		s.log().Warn("the cluster refused the alarm watcher's event list",
+			slog.String("cluster", cluster.Name),
+			slog.Int("status", resp.Status),
+			slog.String("error", kubeErrorMessage(resp.Body, resp.Status)))
+		return nil, false
+	}
 
 	var list struct {
 		Items []eventObject `json:"items"`
