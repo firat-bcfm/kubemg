@@ -2,8 +2,13 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"testing"
 	"time"
+
+	"github.com/kubemg/kubemg/backend/pkg/bastion"
+	"github.com/kubemg/kubemg/backend/pkg/db"
 )
 
 /*
@@ -153,13 +158,60 @@ func itoaUID(i int) string { return "uid-" + time.Duration(i).String() }
 
 // A re-sync replaces the buffer rather than merging into it: the list is the
 // cluster's current truth, and anything held that is not in it is gone.
-func TestRingResetClearsForAFreshList(t *testing.T) {
+func TestRingReplaceDropsWhatTheFreshListLacks(t *testing.T) {
 	ring := newEventRing()
 	ring.put(eventWithUID("u1", "shop", "api-0", 1, time.Now()))
-	ring.reset()
+	ring.replace([]eventObject{eventWithUID("u2", "shop", "api-1", 1, time.Now())})
 
-	if len(ring.snapshot(nil)) != 0 {
-		t.Fatal("a reset ring has to be empty, or a re-sync merges stale rows in")
+	if held := ring.snapshot(nil); len(held) != 1 || held[0].Metadata.UID != "u2" {
+		t.Fatalf("after a re-sync the ring holds %+v, want the fresh list alone", held)
+	}
+}
+
+// Every watch ends within half an hour, and the ring goes on calling itself
+// synced while it lists again. What it holds has to stay complete meanwhile: a
+// reader has no way to tell a half-filled ring from a quiet cluster.
+func TestARingBeingReSyncedStillServesTheLastCompleteList(t *testing.T) {
+	var proxy *bastion.Proxy
+	env := newTestEnvWith(t, func(opts *Options) { proxy = opts.Proxy })
+	cluster := env.store.addAgentCluster("edge", "dev", "agent-token")
+
+	ring := newEventRing()
+	ring.replace([]eventObject{eventWithUID("before", "shop", "api-0", 1, time.Now())})
+	ring.markSynced()
+
+	event := func(uid string) map[string]any {
+		return map[string]any{
+			"metadata":      map[string]any{"uid": uid, "name": uid, "namespace": "shop"},
+			"lastTimestamp": time.Now().UTC().Format(time.RFC3339),
+		}
+	}
+	var midway []eventObject
+	attachAgent(t, env, cluster, func(_ string, query url.Values) (int, any) {
+		if query.Get("continue") == "" {
+			return http.StatusOK, map[string]any{
+				"metadata": map[string]any{"resourceVersion": "9", "continue": "more"},
+				"items":    []any{event("first")},
+			}
+		}
+		midway = ring.snapshot(nil) // between the two pages
+		return http.StatusOK, map[string]any{
+			"metadata": map[string]any{"resourceVersion": "9"},
+			"items":    []any{event("second")},
+		}
+	})
+
+	s := &server{proxy: proxy}
+	version, err := s.syncEventRing(context.Background(), &db.User{Username: eventWatcherUser}, cluster,
+		db.UserClusterAccess{ClusterID: cluster.ID, K8sRole: db.K8sRoleClusterAdmin}, ring)
+	if err != nil || version != "9" {
+		t.Fatalf("sync = %q, %v", version, err)
+	}
+	if len(midway) != 1 || midway[0].Metadata.UID != "before" {
+		t.Fatalf("while it re-listed the ring held %d events, want the one it had", len(midway))
+	}
+	if held := len(ring.snapshot(nil)); held != 2 {
+		t.Fatalf("after the re-sync the ring holds %d events, want both pages", held)
 	}
 }
 

@@ -151,6 +151,13 @@ func newEventRing() *eventRing {
 
 // put files or replaces one event.
 func (r *eventRing) put(item eventObject) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.putLocked(item)
+	r.trimLocked()
+}
+
+func (r *eventRing) putLocked(item eventObject) {
 	uid := item.Metadata.UID
 	if uid == "" {
 		// An event with no UID cannot be deduplicated, so it is keyed by the
@@ -166,14 +173,10 @@ func (r *eventRing) put(item eventObject) {
 	}
 	entry := &bufferedEvent{object: item, namespace: namespace, at: eventAt(item.view())}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if _, found := r.byUID[uid]; !found {
 		r.order = append(r.order, uid)
 	}
 	r.byUID[uid] = entry
-	r.trimLocked()
 }
 
 // drop removes a deleted event. The API server deletes an event when it ages
@@ -190,14 +193,22 @@ func (r *eventRing) drop(item eventObject) {
 	delete(r.byUID, uid)
 }
 
-// reset empties the ring for a fresh list. A re-sync replaces the contents
-// rather than merging into them: the list is the cluster's current truth, and
-// anything held that is not in it is gone.
-func (r *eventRing) reset() {
+// replace swaps in a fresh list. A re-sync replaces the contents rather than
+// merging into them: the list is the cluster's current truth, and anything held
+// that is not in it is gone.
+//
+// It takes the whole list at once, so a reader meets the old events or the new
+// ones. The ring goes on reporting itself synced while it re-lists, and one
+// that was emptied first would answer "no events" for as long as that took.
+func (r *eventRing) replace(items []eventObject) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.byUID = map[string]*bufferedEvent{}
-	r.order = r.order[:0]
+	r.byUID = make(map[string]*bufferedEvent, len(items))
+	r.order = make([]string, 0, len(items))
+	for _, item := range items {
+		r.putLocked(item)
+	}
+	r.trimLocked()
 }
 
 // markSynced records that a list completed.
@@ -471,17 +482,16 @@ func (s *server) runEventWatch(ctx context.Context, cluster db.Cluster, ring *ev
 // buffer re-synced" from "the alarm poll ran".
 const eventWatcherUser = "kubemg:event-watcher"
 
-// syncEventRing lists the cluster's events into the ring and returns the
-// resourceVersion the watch should resume from.
+// syncEventRing lists the cluster's events, puts them in the ring once the list
+// is complete, and returns the resourceVersion the watch should resume from.
 func (s *server) syncEventRing(ctx context.Context, user *db.User, cluster *db.Cluster,
 	grant db.UserClusterAccess, ring *eventRing,
 ) (string, error) {
 	query := url.Values{}
 	query.Set("limit", strconv.Itoa(eventPageSize))
 
-	ring.reset()
-
 	version := ""
+	var items []eventObject
 	budget := &eventBudget{scan: eventBufferSize}
 	token := ""
 	for {
@@ -517,10 +527,8 @@ func (s *server) syncEventRing(ctx context.Context, user *db.User, cluster *db.C
 		if version == "" {
 			version = decoded.Metadata.ResourceVersion
 		}
-		for _, item := range decoded.Items {
-			ring.put(item)
-			budget.scanned++
-		}
+		items = append(items, decoded.Items...)
+		budget.scanned += len(decoded.Items)
 
 		token = decoded.Metadata.Continue
 		if token == "" || budget.spent() {
@@ -531,6 +539,7 @@ func (s *server) syncEventRing(ctx context.Context, user *db.User, cluster *db.C
 	if version == "" {
 		return "", errors.New("the cluster did not report a resource version")
 	}
+	ring.replace(items)
 	return version, nil
 }
 
