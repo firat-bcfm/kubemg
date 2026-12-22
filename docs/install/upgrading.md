@@ -27,6 +27,8 @@ kubectl set image deployment/kubemg kubemg=ghcr.io/kubemg/kubemg:<new-version> -
 
 Schema migrations run automatically at boot. There is no separate migration step. See [Database](database.md) if a DBA wants to review the reference DDL first.
 
+The old server stops in order: it finishes the requests it is answering, ends open sessions and log streams, then writes out the audit records it still holds. That takes a few seconds, and at most 21 when the database or a forwarder does not answer. `docker stop` kills after 10 by default, so set `stop_grace_period: 30s` if you want it to wait that long.
+
 **Keep the certificate across the upgrade.** Every installed agent has the certificate pinned, and a fresh one is refused by all of them. A minted pair is also kept in the database ([TLS](tls.md#the-minted-certificate-is-kept-in-the-database-too)); an install upgraded from a version that kept it only on disk copies it in on the first boot, so keep the volume for that boot.
 
 ## Agent and server version compatibility

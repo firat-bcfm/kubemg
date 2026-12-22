@@ -5,8 +5,8 @@ import (
 	"regexp"
 )
 
-// agentTunnelPath is the route agents dial, on either listener.
-const agentTunnelPath = "/agent/v1/tunnel"
+// AgentTunnelPath is the route agents dial, on either listener.
+const AgentTunnelPath = "/agent/v1/tunnel"
 
 // installDownload matches the two install downloads, the only other thing a
 // cluster's side fetches. The ticket segment is matched whole, so no path that
@@ -23,7 +23,7 @@ var installDownload = regexp.MustCompile(`^/install/[^/]+/(agent\.yaml|kustomize
 // two routes behave on this listener exactly as they do on the main one.
 func AgentListenerHandler(router http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || (r.URL.Path != agentTunnelPath && !installDownload.MatchString(r.URL.Path)) {
+		if r.Method != http.MethodGet || (r.URL.Path != AgentTunnelPath && !installDownload.MatchString(r.URL.Path)) {
 			http.NotFound(w, r)
 			return
 		}

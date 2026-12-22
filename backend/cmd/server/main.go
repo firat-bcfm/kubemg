@@ -193,10 +193,6 @@ func main() {
 	met.ObserveAuditQueue(metrics.SinkStore, auditStore.QueueLen)
 	auditCtx, stopAudit := context.WithCancel(context.Background())
 	go auditStore.Run(auditCtx)
-	defer func() {
-		stopAudit()
-		auditStore.Wait()
-	}()
 
 	// Alarms are the third consumer of the same records, and the only one that
 	// pushes: a refused action or an OOMKilled pod goes to whoever has to know
@@ -208,7 +204,6 @@ func main() {
 		Origin: cfg.PublicURL,
 	})
 	go alarms.Run(auditCtx)
-	defer alarms.Wait()
 
 	// Interactive sessions are recorded for replay when a directory is
 	// configured. A recorder that cannot be prepared leaves recording off rather
@@ -233,7 +228,6 @@ func main() {
 	})
 	met.ObserveAuditQueue(metrics.SinkForward, forwarder.QueueLen)
 	go forwarder.Run(auditCtx)
-	defer forwarder.Wait()
 
 	// One auditor, two consumers: the proxy records what it forwarded to a
 	// cluster, and the API records the one thing it does that is more sensitive
@@ -372,6 +366,19 @@ func main() {
 	// embedded, and this is a no-op that says so.
 	webui.Mount(router, logger)
 
+	// Both listeners are under one stop, and both are added before either serves.
+	serving := newListeners(api.AgentTunnelPath)
+	server := serving.add(newHTTPServer(cfg.ListenAddr, router.Handler()))
+	// What is still only in memory when the process is told to stop: up to two
+	// seconds of audit records, more when the database or a forwarder is behind.
+	drain := func() {
+		logger.Info("stopping")
+		serving.stop(requestGrace, streamGrace, logger)
+		if flush(stopAudit, flushGrace, logger, auditStore.Wait, forwarder.Wait, alarms.Wait) {
+			logger.Info("stopped")
+		}
+	}
+
 	if cfg.AgentListenAddr != "" {
 		// Refused before either listener starts, for the same reason the main
 		// listener's plaintext bind is: the agent endpoint is the one meant to be
@@ -384,7 +391,8 @@ func main() {
 				cfg.AgentListenAddr,
 			)
 		}
-		go serveAgentListener(cfg, router.Handler(), tlsMaterial, logger)
+		agentServer := serving.add(newHTTPServer(cfg.AgentListenAddr, api.AgentListenerHandler(router.Handler())))
+		go serveAgentListener(cfg, agentServer, tlsMaterial, logger)
 	}
 
 	if cfg.TLS.Enabled {
@@ -393,7 +401,10 @@ func main() {
 			slog.String("addr", cfg.ListenAddr),
 			slog.String("certificate", tlsMaterial.certFile),
 		)
-		if err := serveTLS(newHTTPServer(cfg.ListenAddr, router.Handler()), tlsMaterial.certFile, tlsMaterial.keyFile, logger); err != nil {
+		serve := func() error {
+			return serveTLS(server, tlsMaterial.certFile, tlsMaterial.keyFile, logger)
+		}
+		if err := serveUntilStopped(serve, drain); err != nil {
 			log.Fatalf("server exited: %v", err)
 		}
 		return
@@ -435,7 +446,7 @@ func main() {
 			slog.String("fix", "set KUBEMG_TLS_ENABLED=true"),
 		)
 	}
-	if err := newHTTPServer(cfg.ListenAddr, router.Handler()).ListenAndServe(); err != nil {
+	if err := serveUntilStopped(server.ListenAndServe, drain); err != nil {
 		log.Fatalf("server exited: %v", err)
 	}
 }
@@ -484,17 +495,16 @@ func sealStoredSecrets(ctx context.Context, gdb *gorm.DB, box *secretbox.Box, lo
 // downloads on a port of their own, so the main listener, and with it the
 // console, sign-in and API, can stay on an internal address. It terminates TLS
 // with the main listener's certificate, which every agent already pins.
-func serveAgentListener(cfg config.Config, router http.Handler, material tlsMaterial, logger *slog.Logger) {
-	server := newHTTPServer(cfg.AgentListenAddr, api.AgentListenerHandler(router))
+func serveAgentListener(cfg config.Config, server *http.Server, material tlsMaterial, logger *slog.Logger) {
 	if cfg.TLS.Enabled {
 		logger.Info("serving the agent endpoint over https", slog.String("addr", cfg.AgentListenAddr))
-		if err := serveTLS(server, material.certFile, material.keyFile, logger); err != nil {
+		if err := serveTLS(server, material.certFile, material.keyFile, logger); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("agent listener exited: %v", err)
 		}
 		return
 	}
 	logger.Info("serving the agent endpoint over http", slog.String("addr", cfg.AgentListenAddr))
-	if err := server.ListenAndServe(); err != nil {
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("agent listener exited: %v", err)
 	}
 }

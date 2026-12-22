@@ -827,7 +827,7 @@ func NewRouter(opts Options) *gin.Engine {
 		// Agents authenticate on their own registration token, so this route
 		// sits outside the JWT middleware. It is the only inbound entry point
 		// the Phase 2 architecture adds.
-		router.GET(agentTunnelPath, opts.Bastion.HandleAgent)
+		router.GET(AgentTunnelPath, opts.Bastion.HandleAgent)
 
 		// The installer is fetched by kubectl, which cannot carry a KubeMG
 		// session; a single-use download ticket in the path is the credential —
