@@ -740,3 +740,31 @@ func TestADroppedDeliveryReleasesItsCooloff(t *testing.T) {
 		t.Fatal("a released claim must let the next occurrence through")
 	}
 }
+
+// A channel that is down for a moment must not silence the problem it missed:
+// the next occurrence is the first anybody will hear of it.
+func TestAFailedDeliveryDoesNotHoldBackTheNextOne(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusInternalServerError} {
+		got := &receiver{status: status}
+		server := httptest.NewServer(got.handler())
+		store := &fakeAlarmStore{
+			channels: []db.AlarmChannel{{ID: 1, Kind: db.ChannelWebhook, URL: server.URL, Enabled: true}},
+			rules:    []db.AlarmRule{{ID: 1, ChannelID: 1, Enabled: true, Trigger: db.TriggerAudit, CooloffSeconds: 300}},
+		}
+		d := newTestDispatcher(t, store)
+		signal := Signal{Source: SourceAudit, Object: "pod/a", Reason: "Forbidden", Verb: "delete"}
+		d.deliver(context.Background(), signal)
+		d.inFlight.Wait()
+		first := got.count()
+		d.deliver(context.Background(), signal)
+		d.inFlight.Wait()
+		server.Close()
+
+		if first == 0 {
+			t.Fatalf("status %d: nothing was sent", status)
+		}
+		if again := got.count() > first; again != (status != http.StatusOK) {
+			t.Errorf("status %d: sent again within the cool-off = %v", status, again)
+		}
+	}
+}

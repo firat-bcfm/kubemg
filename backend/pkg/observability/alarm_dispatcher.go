@@ -421,7 +421,10 @@ func (d *Dispatcher) drain(id uint, lane chan delivery) {
 	for {
 		select {
 		case job := <-lane:
-			d.send(job.ctx, job.rule, job.channel, job.signal)
+			if !d.send(job.ctx, job.rule, job.channel, job.signal) {
+				// Nobody was told, so the next occurrence must not be held back.
+				d.release(job.claim)
+			}
 			d.inFlight.Done()
 			if !idle.Stop() {
 				select {
@@ -504,16 +507,17 @@ func fingerprintOf(signal Signal) string {
 }
 
 // send renders the payload and posts it, recording the verdict on the channel.
+// It reports whether the alarm went out.
 func (d *Dispatcher) send(
 	ctx context.Context, rule db.AlarmRule, channel db.AlarmChannel, signal Signal,
-) {
+) bool {
 	body, contentType, err := d.render(channel, rule, signal)
 	if err != nil {
 		d.logger.Error("could not render an alarm payload",
 			slog.String("channel", channel.Name),
 			slog.String("error", err.Error()))
 		d.recordDelivery(ctx, channel.ID, DeliveryFailed, err.Error())
-		return
+		return false
 	}
 
 	var lastErr error
@@ -525,7 +529,7 @@ func (d *Dispatcher) send(
 		if attempt < alarmAttempts {
 			select {
 			case <-ctx.Done():
-				return
+				return false
 			case <-time.After(alarmRetryDelay):
 			}
 		}
@@ -537,7 +541,7 @@ func (d *Dispatcher) send(
 			slog.String("rule", rule.Name),
 			slog.String("error", lastErr.Error()))
 		d.recordDelivery(ctx, channel.ID, DeliveryFailed, lastErr.Error())
-		return
+		return false
 	}
 
 	d.recordDelivery(ctx, channel.ID, DeliveryOK, "")
@@ -550,6 +554,7 @@ func (d *Dispatcher) send(
 		slog.String("kind", channel.Kind),
 		slog.String("reason", signal.Reason),
 		slog.String("cluster", signal.Cluster))
+	return true
 }
 
 func (d *Dispatcher) recordDelivery(ctx context.Context, id uint, status, message string) {
