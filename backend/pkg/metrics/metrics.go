@@ -81,7 +81,7 @@ func New(reg prometheus.Registerer, gath prometheus.Gatherer) *Metrics {
 
 	m.auditDropped = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "kubemg_audit_records_dropped_total",
-		Help: "Audit records an audit sink discarded because its queue was full. The server's own log stream still carries them.",
+		Help: "Audit records an audit sink discarded because its queue was full or, for the store, because the database refused the write. The server's own log stream still carries them.",
 	}, []string{"sink"})
 
 	m.proxyThrottled = prometheus.NewCounterVec(prometheus.CounterOpts{

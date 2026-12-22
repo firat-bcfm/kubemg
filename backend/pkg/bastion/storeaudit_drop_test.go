@@ -2,9 +2,12 @@ package bastion
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kubemg/kubemg/backend/pkg/db"
 )
 
 // A full queue drops rather than blocks, and each drop reaches the hook exactly
@@ -50,5 +53,33 @@ func TestStoreAuditorDropsWithNoHook(t *testing.T) {
 	}
 	if got := auditor.dropped.Load(); got != 3 {
 		t.Fatalf("dropped = %d, want 3", got)
+	}
+}
+
+// refusingSink is a database that is up and refuses the write.
+type refusingSink struct{}
+
+func (refusingSink) AppendAuditEvents(context.Context, []db.AuditEvent) error {
+	return errors.New("disk full")
+}
+
+// A batch the database refuses is not retried, so its records are missing from
+// the audit page exactly as ones the queue had no room for are. An alert on the
+// drop count has to see both.
+func TestStoreAuditorReportsRecordsTheDatabaseRefused(t *testing.T) {
+	auditor := NewStoreAuditor(refusingSink{}, nil, nil)
+	var drops atomic.Int64
+	auditor.OnDrop(func() { drops.Add(1) })
+
+	const records = auditBatchSize + 5 // a full batch and the tail of one
+	for range records {
+		auditor.Record(context.Background(), Event{Verb: "get", Status: 200})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	auditor.Run(ctx) // drains what is queued, then returns
+
+	if got := drops.Load(); got != records {
+		t.Fatalf("%d records were lost, the hook fired %d times", records, got)
 	}
 }

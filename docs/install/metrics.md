@@ -85,7 +85,7 @@ A NetworkPolicy that selects the pod denies every port it does not list, which i
 | `kubemg_db_query_duration_seconds` | Histogram | `operation` | Per GORM operation type: `create`, `query`, `update`, `delete`, `row`, `raw`. |
 | `kubemg_db_queries_total` | Counter | `operation`, `error` | `error="true"` means a real database error. `ErrRecordNotFound` is not an error - it is normal flow for existence checks. |
 | `kubemg_build_info` | Gauge | `version` | Always `1`. Use the `version` label to correlate anomalies with deploys. |
-| `kubemg_audit_records_dropped_total` | Counter | `sink` | Audit records discarded because a sink's queue was full. `sink="store"` is the database table the audit page reads; `sink="forward"` is the push to your syslog collector. Both series start at `0`. |
+| `kubemg_audit_records_dropped_total` | Counter | `sink` | Audit records a sink discarded. `sink="store"` is the database table the audit page reads, and counts records its full queue had no room for and records in a batch the database refused; `sink="forward"` is the push to your syslog collector. Both series start at `0`. |
 | `kubemg_proxy_throttled_total` | Counter | `outcome` | Calls into a cluster the [per-account rate limit](../reference/settings.md#proxy_rate_limit_per_second-and-proxy_rate_limit_burst) held back. `outcome="delayed"` waited its turn and went through; `outcome="refused"` was answered `429`. Both series start at `0`. |
 | `kubemg_audit_queue_depth` | Gauge | `sink` | Records waiting in that sink's queue. Each queue holds 4096; a record that arrives while it is full is dropped. |
 
@@ -94,7 +94,8 @@ Go runtime and process metrics (goroutines, GC pauses, file descriptors) come fr
 ## Dropped audit records
 
 Neither audit sink ever makes a `kubectl` wait. When the database or collector
-falls behind, its queue fills and further records are dropped. A non-zero
+falls behind, its queue fills and further records are dropped. A batch the
+database refuses is not retried, and is counted the same way. A non-zero
 `kubemg_audit_records_dropped_total` means the audit page (`store`) or your SIEM
 (`forward`) is missing records for that period. The server's own log stream
 still carries every one, so recover the gap from there. Alert on any increase:

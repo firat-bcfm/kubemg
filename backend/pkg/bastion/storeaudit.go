@@ -69,9 +69,10 @@ func NewStoreAuditor(sink AuditSink, logger *slog.Logger, policy *auditpolicy.Po
 	}
 }
 
-// OnDrop sets what is called each time a record is dropped. Set it before the
-// auditor is handed to anything that records; it is not safe to change while
-// Record may run.
+// OnDrop sets what is called for each record that will not reach the table,
+// whether the queue was full or the database refused the write. Set it before
+// the auditor is handed to anything that records; it is not safe to change
+// while Record may run.
 func (a *StoreAuditor) OnDrop(fn func()) { a.onDrop = fn }
 
 // QueueLen is how many records are waiting to be written.
@@ -163,6 +164,13 @@ func (a *StoreAuditor) flush(batch []db.AuditEvent) []db.AuditEvent {
 	defer cancel()
 
 	if err := a.sink.AppendAuditEvents(ctx, batch); err != nil {
+		// The batch is not retried, so its records are as lost to the table as
+		// ones the queue had no room for, and have to reach the same count.
+		if a.onDrop != nil {
+			for range batch {
+				a.onDrop()
+			}
+		}
 		a.logger.Error("could not persist audit records",
 			slog.Int("count", len(batch)),
 			slog.String("error", err.Error()),
