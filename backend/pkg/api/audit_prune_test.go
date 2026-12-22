@@ -106,7 +106,7 @@ func TestStartAuditPrunerRunsBeforeItsFirstTick(t *testing.T) {
 	}()
 
 	deadline := time.After(2 * time.Second)
-	for len(store.audit) > 0 {
+	for store.auditCount() > 0 {
 		select {
 		case <-deadline:
 			cancel()

@@ -13,6 +13,8 @@ import (
 // of what is being tested.
 
 func (f *fakeStore) CreateMachineToken(_ context.Context, token *db.MachineToken) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	token.ID = f.nextID
 	f.nextID++
 	if token.CreatedAt.IsZero() {
@@ -24,6 +26,8 @@ func (f *fakeStore) CreateMachineToken(_ context.Context, token *db.MachineToken
 }
 
 func (f *fakeStore) MachineTokenByHash(_ context.Context, hash string) (*db.MachineToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, token := range f.machineTokens {
 		if token.TokenHash == hash {
 			out := *token
@@ -34,6 +38,8 @@ func (f *fakeStore) MachineTokenByHash(_ context.Context, hash string) (*db.Mach
 }
 
 func (f *fakeStore) MachineTokenByID(_ context.Context, id uint) (*db.MachineToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, token := range f.machineTokens {
 		if token.ID == id {
 			out := *token
@@ -44,6 +50,8 @@ func (f *fakeStore) MachineTokenByID(_ context.Context, id uint) (*db.MachineTok
 }
 
 func (f *fakeStore) ListMachineTokens(_ context.Context, userID uint) ([]db.MachineToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.MachineToken{}
 	for _, token := range f.machineTokens {
 		if userID != 0 && token.UserID != userID {
@@ -56,6 +64,8 @@ func (f *fakeStore) ListMachineTokens(_ context.Context, userID uint) ([]db.Mach
 }
 
 func (f *fakeStore) RevokeMachineToken(_ context.Context, id uint, at time.Time) (*db.MachineToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, token := range f.machineTokens {
 		if token.ID != id {
 			continue
@@ -71,6 +81,8 @@ func (f *fakeStore) RevokeMachineToken(_ context.Context, id uint, at time.Time)
 }
 
 func (f *fakeStore) TouchMachineToken(_ context.Context, id uint, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, token := range f.machineTokens {
 		if token.ID == id {
 			stamp := at

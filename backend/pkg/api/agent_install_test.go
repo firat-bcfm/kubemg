@@ -54,6 +54,8 @@ func (f *fakeStore) TakeAgentInstallTicket(_ context.Context, hash string) (uint
 }
 
 func (f *fakeStore) RotateClusterAgentToken(_ context.Context, clusterID uint, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[clusterID]
 	if !ok || cluster.ConnectionMode != db.ModeAgent {
 		return db.ErrNotFound

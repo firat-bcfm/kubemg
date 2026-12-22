@@ -93,7 +93,7 @@ func TestWatchNamesTheObjectItsSelectorAddresses(t *testing.T) {
 	waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleView}
-	stream, err := h.proxy.Watch(context.Background(), user, cluster, grant,
+	stream, err := h.proxy.Watch(context.Background(), user, h.row(1), grant,
 		"/apis/apps/v1/namespaces/team-a/deployments?fieldSelector=metadata.name%3Dweb&watch=true")
 	if err != nil {
 		t.Fatalf("Watch: %v", err)

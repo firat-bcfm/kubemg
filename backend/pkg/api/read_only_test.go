@@ -19,6 +19,8 @@ const (
 )
 
 func (f *fakeStore) SetReadOnly(_ context.Context, id uint, next db.ReadOnlyState, now time.Time) (*db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	user, ok := f.users[id]
 	if !ok {
 		return nil, db.ErrNotFound
@@ -31,6 +33,8 @@ func (f *fakeStore) SetReadOnly(_ context.Context, id uint, next db.ReadOnlyStat
 }
 
 func (f *fakeStore) EndReadOnly(_ context.Context, id uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	user, ok := f.users[id]
 	if !ok {
 		return db.ErrNotFound

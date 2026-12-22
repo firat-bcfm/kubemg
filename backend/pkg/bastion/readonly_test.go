@@ -278,7 +278,7 @@ func TestReadOnlyModeLeavesKubeMGsOwnCallsAlone(t *testing.T) {
 		{"the metrics hop", admin, "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/query"},
 		{"the alarm watcher", &db.User{Username: "kubemg:alarm-watcher"}, "/api/v1/events"},
 	} {
-		resp, err := h.proxy.Call(context.Background(), tc.user, h.store.clusters[1], own, http.MethodGet, tc.path, nil, nil)
+		resp, err := h.proxy.Call(context.Background(), tc.user, h.row(1), own, http.MethodGet, tc.path, nil, nil)
 		if err != nil || resp.Status != http.StatusOK {
 			t.Fatalf("%s was refused: %v", tc.name, err)
 		}
@@ -297,9 +297,9 @@ func TestReadOnlyGateOnTheConsolesCalls(t *testing.T) {
 	user := h.addUser(10, "dana", db.SystemRoleUser)
 	limited := db.UserClusterAccess{K8sRole: db.K8sRoleView, ReadOnly: &db.ReadOnlyLimit{Mode: true}}
 
-	_, callErr := h.proxy.Call(context.Background(), user, h.store.clusters[1], limited,
+	_, callErr := h.proxy.Call(context.Background(), user, h.row(1), limited,
 		http.MethodPut, "/apis/apps/v1/namespaces/team-a/deployments/web/scale", []byte(`{}`), nil)
-	_, watchErr := h.proxy.Watch(context.Background(), user, h.store.clusters[1], limited, "/api/v1/secrets?watch=true")
+	_, watchErr := h.proxy.Watch(context.Background(), user, h.row(1), limited, "/api/v1/secrets?watch=true")
 	for name, err := range map[string]error{"Call": callErr, "Watch": watchErr} {
 		var refused *CallError
 		if !errors.As(err, &refused) || refused.Status != http.StatusForbidden ||

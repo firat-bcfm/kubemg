@@ -15,6 +15,8 @@ import (
 // The fake's half of the password age tables.
 
 func (f *fakeStore) PasswordAccounts(_ context.Context) ([]db.PasswordAccount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var out []db.PasswordAccount
 	for _, u := range f.users {
 		if !u.IsActive || u.IsMachine() || u.IsFederated() {
@@ -30,6 +32,8 @@ func (f *fakeStore) PasswordAccounts(_ context.Context) ([]db.PasswordAccount, e
 }
 
 func (f *fakeStore) ExpirePassword(_ context.Context, userID uint, at time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	u, ok := f.users[userID]
 	if !ok || u.PasswordExpiredAt != nil {
 		return false, nil
@@ -39,6 +43,8 @@ func (f *fakeStore) ExpirePassword(_ context.Context, userID uint, at time.Time)
 }
 
 func (f *fakeStore) RecordPasswordNotice(_ context.Context, userID uint, due time.Time, days int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if u, ok := f.users[userID]; ok {
 		u.PasswordNoticeDue = &due
 		u.PasswordNoticeDays = days

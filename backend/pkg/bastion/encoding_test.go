@@ -110,7 +110,7 @@ func TestCallAsksForGzipAndDecodesTheAnswer(t *testing.T) {
 	waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleView}
-	resp, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet, "/api/v1/pods", nil, nil)
+	resp, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet, "/api/v1/pods", nil, nil)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestCallRefusesAnAnswerThatExpandsPastTheCeiling(t *testing.T) {
 	waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleView}
-	_, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet, "/api/v1/pods", nil, nil)
+	_, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet, "/api/v1/pods", nil, nil)
 	var callErr *CallError
 	if !errors.As(err, &callErr) || callErr.Status != http.StatusBadGateway {
 		t.Fatalf("Call = %v, want a 502", err)
@@ -174,7 +174,7 @@ func TestCallMarksTheAgentsSizeRefusal(t *testing.T) {
 		waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 		grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleView}
-		_, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet, "/api/v1/secrets", nil, nil)
+		_, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet, "/api/v1/secrets", nil, nil)
 		if err == nil {
 			t.Fatalf("%q: Call succeeded", tc.agentErr)
 		}
@@ -230,7 +230,7 @@ func TestConsoleRefusalDoesNotNameTheSetting(t *testing.T) {
 	waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleView}
-	_, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet, "/api/v1/secrets", nil, nil)
+	_, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet, "/api/v1/secrets", nil, nil)
 	if !IsResponseTooLarge(err) {
 		t.Fatalf("the refusal must still be recognised, got %v", err)
 	}

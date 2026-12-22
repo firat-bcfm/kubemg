@@ -23,6 +23,8 @@ func (f *fakeStore) cliTables() *cliTables {
 }
 
 func (f *fakeStore) CreateCLIDeviceCode(_ context.Context, code *db.CLIDeviceCode) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	t := f.cliTables()
 	for _, existing := range t.codes {
 		if existing.UserCode == code.UserCode && existing.ExpiresAt.After(time.Now()) {
@@ -36,6 +38,8 @@ func (f *fakeStore) CreateCLIDeviceCode(_ context.Context, code *db.CLIDeviceCod
 }
 
 func (f *fakeStore) PendingCLIDeviceCodesFrom(_ context.Context, sourceIP string, now time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var n int64
 	for _, code := range f.cliTables().codes {
 		if code.SourceIP == sourceIP && code.Status == db.CLIDevicePending && code.ExpiresAt.After(now) {
@@ -46,6 +50,8 @@ func (f *fakeStore) PendingCLIDeviceCodesFrom(_ context.Context, sourceIP string
 }
 
 func (f *fakeStore) CLIDeviceCodeByUserCode(_ context.Context, userCode string, now time.Time) (*db.CLIDeviceCode, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, code := range f.cliTables().codes {
 		if code.UserCode == userCode && code.ExpiresAt.After(now) {
 			copied := *code
@@ -56,6 +62,8 @@ func (f *fakeStore) CLIDeviceCodeByUserCode(_ context.Context, userCode string, 
 }
 
 func (f *fakeStore) CLIDeviceCodeByHash(_ context.Context, hash string) (*db.CLIDeviceCode, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	code, ok := f.cliTables().codes[hash]
 	if !ok {
 		return nil, db.ErrNotFound
@@ -65,6 +73,8 @@ func (f *fakeStore) CLIDeviceCodeByHash(_ context.Context, hash string) (*db.CLI
 }
 
 func (f *fakeStore) DecideCLIDeviceCode(_ context.Context, userCode, status string, userID uint, now time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, code := range f.cliTables().codes {
 		if code.UserCode == userCode && code.Status == db.CLIDevicePending && code.ExpiresAt.After(now) {
 			code.Status = status
@@ -76,6 +86,8 @@ func (f *fakeStore) DecideCLIDeviceCode(_ context.Context, userCode, status stri
 }
 
 func (f *fakeStore) PollCLIDeviceCode(_ context.Context, hash string, now time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if code, ok := f.cliTables().codes[hash]; ok {
 		code.LastPolledAt = &now
 	}
@@ -83,6 +95,8 @@ func (f *fakeStore) PollCLIDeviceCode(_ context.Context, hash string, now time.T
 }
 
 func (f *fakeStore) TakeCLIDeviceCode(_ context.Context, hash string) (*db.CLIDeviceCode, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	t := f.cliTables()
 	code, ok := t.codes[hash]
 	if !ok || code.Status == db.CLIDevicePending {
@@ -93,6 +107,8 @@ func (f *fakeStore) TakeCLIDeviceCode(_ context.Context, hash string) (*db.CLIDe
 }
 
 func (f *fakeStore) CreateCLISession(_ context.Context, session *db.CLISession) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return f.cliErr
 	}
@@ -102,6 +118,8 @@ func (f *fakeStore) CreateCLISession(_ context.Context, session *db.CLISession) 
 }
 
 func (f *fakeStore) CLISessionByRefreshHash(_ context.Context, hash string) (*db.CLISession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return nil, f.cliErr
 	}
@@ -115,6 +133,8 @@ func (f *fakeStore) CLISessionByRefreshHash(_ context.Context, hash string) (*db
 }
 
 func (f *fakeStore) CLISessionByID(_ context.Context, id string) (*db.CLISession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return nil, f.cliErr
 	}
@@ -127,6 +147,8 @@ func (f *fakeStore) CLISessionByID(_ context.Context, id string) (*db.CLISession
 }
 
 func (f *fakeStore) ListCLISessions(_ context.Context, filter db.CLISessionFilter) ([]db.CLISession, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return nil, 0, f.cliErr
 	}
@@ -149,6 +171,8 @@ func (f *fakeStore) ListCLISessions(_ context.Context, filter db.CLISessionFilte
 }
 
 func (f *fakeStore) RevokeCLISession(_ context.Context, id string, at time.Time, by uint, byName string) (*db.CLISession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return nil, f.cliErr
 	}
@@ -166,6 +190,8 @@ func (f *fakeStore) RevokeCLISession(_ context.Context, id string, at time.Time,
 }
 
 func (f *fakeStore) RevokeCLISessionsForUser(_ context.Context, userID uint, at time.Time, by uint, byName string) ([]db.CLISession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return nil, f.cliErr
 	}
@@ -182,6 +208,8 @@ func (f *fakeStore) RevokeCLISessionsForUser(_ context.Context, userID uint, at 
 }
 
 func (f *fakeStore) RevokedCLISessionIDs(_ context.Context, now time.Time) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cliErr != nil {
 		return nil, f.cliErr
 	}
@@ -195,6 +223,8 @@ func (f *fakeStore) RevokedCLISessionIDs(_ context.Context, now time.Time) ([]st
 }
 
 func (f *fakeStore) TouchCLISession(_ context.Context, id string, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if session, ok := f.cliTables().sessions[id]; ok {
 		session.LastUsedAt = &at
 	}
@@ -202,6 +232,8 @@ func (f *fakeStore) TouchCLISession(_ context.Context, id string, at time.Time) 
 }
 
 func (f *fakeStore) PruneCLISessions(_ context.Context, before time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var n int64
 	t := f.cliTables()
 	for id, session := range t.sessions {

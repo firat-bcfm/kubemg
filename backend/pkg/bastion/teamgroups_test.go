@@ -310,10 +310,10 @@ func TestProxyLeavesOtherRefusalsAlone(t *testing.T) {
 func TestCallWithdrawsAStaleTeamGroupAndAnswersWithTheBaseRole(t *testing.T) {
 	h, user, agent := teamHarness(t, staleUntilWithdrawn)
 	h.store.mu.Lock()
-	cluster, grant := h.store.clusters[1], h.store.access[10][1]
+	grant := h.store.access[10][1]
 	h.store.mu.Unlock()
 
-	resp, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet,
+	resp, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet,
 		"/api/v1/namespaces/team-a/pods", nil, nil)
 	if err != nil || resp.Status != http.StatusOK {
 		t.Fatalf("expected the base role to answer, got %v (%+v)", err, resp)
@@ -362,10 +362,10 @@ func TestCallExplainsAStaleAgentRefusal(t *testing.T) {
 	h, user, _ := teamHarness(t, refusedByCluster)
 	h.store.forgetErr = errors.New("database unavailable")
 	h.store.mu.Lock()
-	cluster, grant := h.store.clusters[1], h.store.access[10][1]
+	grant := h.store.access[10][1]
 	h.store.mu.Unlock()
 
-	_, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet,
+	_, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet,
 		"/api/v1/namespaces/team-a/pods", nil, nil)
 	var callErr *CallError
 	if !errors.As(err, &callErr) || callErr.Status != http.StatusForbidden ||

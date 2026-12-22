@@ -13,6 +13,8 @@ import (
 // promises and a map would not preserve it.
 
 func (f *fakeStore) CreateKubeconfigIssuance(_ context.Context, issuance *db.KubeconfigIssuance) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.issuanceErr != nil {
 		return f.issuanceErr
 	}
@@ -32,6 +34,8 @@ func (f *fakeStore) CreateKubeconfigIssuance(_ context.Context, issuance *db.Kub
 func (f *fakeStore) ListKubeconfigIssuances(
 	_ context.Context, filter db.KubeconfigFilter,
 ) ([]db.KubeconfigIssuance, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.issuanceErr != nil {
 		return nil, 0, f.issuanceErr
 	}
@@ -60,6 +64,8 @@ func (f *fakeStore) ListKubeconfigIssuances(
 }
 
 func (f *fakeStore) KubeconfigIssuanceByID(_ context.Context, id uint) (*db.KubeconfigIssuance, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, row := range f.issuances {
 		if row.ID == id {
 			out := *row
@@ -72,6 +78,8 @@ func (f *fakeStore) KubeconfigIssuanceByID(_ context.Context, id uint) (*db.Kube
 func (f *fakeStore) RevokeKubeconfigIssuance(
 	_ context.Context, id uint, at time.Time, by uint, byName string,
 ) (*db.KubeconfigIssuance, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, row := range f.issuances {
 		if row.ID != id {
 			continue
@@ -91,6 +99,8 @@ func (f *fakeStore) RevokeKubeconfigIssuance(
 func (f *fakeStore) RevokeKubeconfigsForUser(
 	_ context.Context, userID uint, at time.Time, by uint, byName string,
 ) ([]db.KubeconfigIssuance, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.issuanceErr != nil {
 		return nil, f.issuanceErr
 	}
@@ -110,6 +120,8 @@ func (f *fakeStore) RevokeKubeconfigsForUser(
 }
 
 func (f *fakeStore) RevokedKubeconfigTokenIDs(_ context.Context, now time.Time) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.revokedIDsErr != nil {
 		return nil, f.revokedIDsErr
 	}
@@ -124,6 +136,8 @@ func (f *fakeStore) RevokedKubeconfigTokenIDs(_ context.Context, now time.Time) 
 }
 
 func (f *fakeStore) TouchKubeconfigIssuance(_ context.Context, tokenID string, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, row := range f.issuances {
 		if row.TokenID == tokenID {
 			stamp := at
@@ -135,6 +149,8 @@ func (f *fakeStore) TouchKubeconfigIssuance(_ context.Context, tokenID string, a
 }
 
 func (f *fakeStore) PruneKubeconfigIssuances(_ context.Context, before time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.pruneErr != nil {
 		return 0, f.pruneErr
 	}

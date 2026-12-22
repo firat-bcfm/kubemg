@@ -116,7 +116,7 @@ func TestCallNamesTheObjectACreateMade(t *testing.T) {
 	waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleEdit}
-	if _, err := h.proxy.Call(context.Background(), user, cluster, grant, http.MethodPost,
+	if _, err := h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodPost,
 		"/apis/apps/v1/namespaces/cert-manager/deployments", []byte(`{}`), nil); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestCallLeavesARefusedCreateUnnamed(t *testing.T) {
 	waitFor(t, func() bool { return h.gateway.Registry().Connected(1) })
 
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleEdit}
-	_, _ = h.proxy.Call(context.Background(), user, cluster, grant, http.MethodPost,
+	_, _ = h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodPost,
 		"/apis/apps/v1/namespaces/payments/deployments", []byte(`{"metadata":{"name":"web"}}`), nil)
 
 	events := h.audit.events()

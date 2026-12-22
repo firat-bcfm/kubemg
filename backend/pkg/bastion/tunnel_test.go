@@ -50,7 +50,8 @@ func (s *tunnelStore) ClusterByAgentToken(_ context.Context, token string) (*db.
 	defer s.mu.Unlock()
 	for _, cluster := range s.clusters {
 		if cluster.AgentToken != "" && cluster.AgentToken == token {
-			return cluster, nil
+			out := *cluster
+			return &out, nil
 		}
 	}
 	return nil, db.ErrNotFound
@@ -60,7 +61,8 @@ func (s *tunnelStore) ClusterByID(_ context.Context, id uint) (*db.Cluster, erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if cluster, ok := s.clusters[id]; ok {
-		return cluster, nil
+		out := *cluster
+		return &out, nil
 	}
 	return nil, db.ErrNotFound
 }
@@ -100,7 +102,8 @@ func (s *tunnelStore) UserByID(_ context.Context, id uint) (*db.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if user, ok := s.users[id]; ok {
-		return user, nil
+		out := *user
+		return &out, nil
 	}
 	return nil, db.ErrNotFound
 }
@@ -219,6 +222,17 @@ func (h *harness) addCluster(id uint, name, token string) *db.Cluster {
 	h.store.mu.Lock()
 	h.store.clusters[id] = cluster
 	h.store.mu.Unlock()
+	return cluster
+}
+
+// row reads a cluster back the way a handler does. The value addCluster returned
+// is the stored row itself, which an agent's connection writes to.
+func (h *harness) row(id uint) *db.Cluster {
+	h.t.Helper()
+	cluster, err := h.store.ClusterByID(context.Background(), id)
+	if err != nil {
+		h.t.Fatalf("read cluster %d: %v", id, err)
+	}
 	return cluster
 }
 

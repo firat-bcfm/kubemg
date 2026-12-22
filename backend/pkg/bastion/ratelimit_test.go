@@ -210,7 +210,7 @@ func TestCallOverBudgetIsRefusedAndRecorded(t *testing.T) {
 	grant := db.UserClusterAccess{UserID: user.ID, ClusterID: cluster.ID, K8sRole: db.K8sRoleView}
 	var last error
 	for range 4 {
-		_, last = h.proxy.Call(context.Background(), user, cluster, grant, http.MethodGet,
+		_, last = h.proxy.Call(context.Background(), user, h.row(1), grant, http.MethodGet,
 			"/api/v1/namespaces/payments/pods", nil, nil)
 	}
 	var callErr *CallError

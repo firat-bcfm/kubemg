@@ -32,7 +32,13 @@ func TestMain(m *testing.M) {
 
 // fakeStore is an in-memory Store used to exercise the HTTP layer without a
 // live PostgreSQL instance.
+// fakeStore is the database as the handlers see it. Agents, audit writers and
+// background jobs reach it from goroutines of their own, so a method that
+// touches a row they share takes mu, and hands out a copy of a user or cluster
+// the way a query does, never the row itself.
 type fakeStore struct {
+	mu sync.Mutex
+
 	users        map[uint]*db.User
 	clusters     map[uint]*db.Cluster
 	access       map[uint]map[uint]db.UserClusterAccess // userID -> clusterID -> grant
@@ -269,23 +275,31 @@ func (f *fakeStore) grant(userID, clusterID uint, role string, namespaces []stri
 }
 
 func (f *fakeStore) UserByUsername(_ context.Context, username string) (*db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, u := range f.users {
 		if u.Username == username {
-			return u, nil
+			out := *u
+			return &out, nil
 		}
 	}
 	return nil, db.ErrNotFound
 }
 
 func (f *fakeStore) UserByID(_ context.Context, id uint) (*db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if u, ok := f.users[id]; ok {
-		return u, nil
+		out := *u
+		return &out, nil
 	}
 	return nil, db.ErrNotFound
 }
 
 func (f *fakeStore) ClustersForUser(_ context.Context, user *db.User) ([]db.Cluster, error) {
 	effective, _ := f.AccessForUser(context.Background(), user.ID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.Cluster{}
 	for id, cluster := range f.clusters {
 		if !user.IsAdmin() {
@@ -299,6 +313,8 @@ func (f *fakeStore) ClustersForUser(_ context.Context, user *db.User) ([]db.Clus
 }
 
 func (f *fakeStore) AccessForUser(_ context.Context, userID uint) (map[uint]db.UserClusterAccess, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := map[uint]db.UserClusterAccess{}
 	for clusterID, grant := range f.access[userID] {
 		out[clusterID] = grant
@@ -346,6 +362,8 @@ func (f *fakeStore) AccessForUser(_ context.Context, userID uint) (map[uint]db.U
 // TeamGroupsForCluster mirrors the store: the valid names of the groups granted
 // the cluster, sorted. teamGroupsErr makes it unreadable.
 func (f *fakeStore) TeamGroupsForCluster(_ context.Context, clusterID uint) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.teamGroupsErr != nil {
 		return nil, f.teamGroupsErr
 	}
@@ -363,6 +381,8 @@ func (f *fakeStore) TeamGroupsForCluster(_ context.Context, clusterID uint) ([]s
 }
 
 func (f *fakeStore) ConfirmAgentTeamGroups(_ context.Context, clusterID uint, names []string, readOnlyGroup bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[clusterID]
 	if !ok {
 		return db.ErrNotFound
@@ -378,6 +398,8 @@ func (f *fakeStore) ConfirmAgentTeamGroups(_ context.Context, clusterID uint, na
 }
 
 func (f *fakeStore) SetGroupK8sName(_ context.Context, id uint, name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	group, ok := f.groups[id]
 	if !ok {
 		return "", db.ErrNotFound
@@ -396,6 +418,8 @@ func (f *fakeStore) SetGroupK8sName(_ context.Context, id uint, name string) (st
 }
 
 func (f *fakeStore) ForgetAgentTeamGroup(_ context.Context, clusterID uint, name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[clusterID]
 	if !ok {
 		return false, nil
@@ -407,6 +431,8 @@ func (f *fakeStore) ForgetAgentTeamGroup(_ context.Context, clusterID uint, name
 }
 
 func (f *fakeStore) ForgetAgentReadOnlyGroup(_ context.Context, clusterID uint) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[clusterID]
 	if !ok {
 		return false, nil
@@ -417,6 +443,8 @@ func (f *fakeStore) ForgetAgentReadOnlyGroup(_ context.Context, clusterID uint) 
 }
 
 func (f *fakeStore) Clusters(_ context.Context) ([]db.Cluster, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.Cluster{}
 	for _, cluster := range f.clusters {
 		out = append(out, *cluster)
@@ -425,25 +453,33 @@ func (f *fakeStore) Clusters(_ context.Context) ([]db.Cluster, error) {
 }
 
 func (f *fakeStore) ClusterByID(_ context.Context, id uint) (*db.Cluster, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if cluster, ok := f.clusters[id]; ok {
-		return cluster, nil
+		out := *cluster
+		return &out, nil
 	}
 	return nil, db.ErrNotFound
 }
 
 func (f *fakeStore) ClusterByAgentToken(_ context.Context, token string) (*db.Cluster, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if token == "" {
 		return nil, db.ErrNotFound
 	}
 	for _, cluster := range f.clusters {
 		if cluster.AgentToken == token {
-			return cluster, nil
+			out := *cluster
+			return &out, nil
 		}
 	}
 	return nil, db.ErrNotFound
 }
 
 func (f *fakeStore) UpdateClusterAgent(_ context.Context, id uint, state db.AgentState) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[id]
 	if !ok {
 		return db.ErrNotFound
@@ -469,6 +505,8 @@ func (f *fakeStore) UpdateClusterAgent(_ context.Context, id uint, state db.Agen
 }
 
 func (f *fakeStore) CreateCluster(_ context.Context, cluster *db.Cluster) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.createErr != nil {
 		return f.createErr
 	}
@@ -486,6 +524,8 @@ func (f *fakeStore) CreateCluster(_ context.Context, cluster *db.Cluster) error 
 }
 
 func (f *fakeStore) UpdateClusterHealth(_ context.Context, id uint, health db.ClusterHealth) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[id]
 	if !ok {
 		return db.ErrNotFound
@@ -499,6 +539,8 @@ func (f *fakeStore) UpdateClusterHealth(_ context.Context, id uint, health db.Cl
 }
 
 func (f *fakeStore) UpdateClusterLabels(_ context.Context, id uint, labels db.ClusterLabels) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	cluster, ok := f.clusters[id]
 	if !ok {
 		return db.ErrNotFound
@@ -510,6 +552,8 @@ func (f *fakeStore) UpdateClusterLabels(_ context.Context, id uint, labels db.Cl
 }
 
 func (f *fakeStore) DeleteCluster(_ context.Context, id uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if _, ok := f.clusters[id]; !ok {
 		return db.ErrNotFound
 	}
@@ -522,6 +566,8 @@ func (f *fakeStore) DeleteCluster(_ context.Context, id uint) error {
 }
 
 func (f *fakeStore) ListUsers(_ context.Context) ([]db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.User{}
 	for _, user := range f.users {
 		out = append(out, *user)
@@ -531,6 +577,8 @@ func (f *fakeStore) ListUsers(_ context.Context) ([]db.User, error) {
 }
 
 func (f *fakeStore) CreateUser(_ context.Context, user *db.User) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, existing := range f.users {
 		if existing.Username == user.Username {
 			return db.ErrConflict
@@ -550,6 +598,8 @@ func (f *fakeStore) CreateUser(_ context.Context, user *db.User) error {
 }
 
 func (f *fakeStore) UpdateUser(_ context.Context, id uint, update db.UserUpdate) (*db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	user, ok := f.users[id]
 	if !ok {
 		return nil, db.ErrNotFound
@@ -590,6 +640,8 @@ func (f *fakeStore) UpdateUser(_ context.Context, id uint, update db.UserUpdate)
 }
 
 func (f *fakeStore) UserBySlackID(_ context.Context, slackUserID string) (*db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var found *db.User
 	for _, user := range f.users {
 		if slackUserID != "" && user.SlackUserID == slackUserID {
@@ -606,6 +658,8 @@ func (f *fakeStore) UserBySlackID(_ context.Context, slackUserID string) (*db.Us
 }
 
 func (f *fakeStore) SetUserActive(_ context.Context, id uint, active bool) (*db.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	user, ok := f.users[id]
 	if !ok {
 		return nil, db.ErrNotFound
@@ -615,6 +669,8 @@ func (f *fakeStore) SetUserActive(_ context.Context, id uint, active bool) (*db.
 }
 
 func (f *fakeStore) DeleteUser(_ context.Context, id uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if _, ok := f.users[id]; !ok {
 		return db.ErrNotFound
 	}
@@ -627,6 +683,8 @@ func (f *fakeStore) DeleteUser(_ context.Context, id uint) error {
 }
 
 func (f *fakeStore) TouchLastLogin(_ context.Context, id uint, at time.Time, addr string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	user, ok := f.users[id]
 	if !ok {
 		return db.ErrNotFound
@@ -637,6 +695,8 @@ func (f *fakeStore) TouchLastLogin(_ context.Context, id uint, at time.Time, add
 }
 
 func (f *fakeStore) ListGroups(_ context.Context) ([]db.GroupSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.GroupSummary{}
 	for _, group := range f.groups {
 		members := []uint{}
@@ -653,6 +713,8 @@ func (f *fakeStore) ListGroups(_ context.Context) ([]db.GroupSummary, error) {
 }
 
 func (f *fakeStore) GroupMembershipsForUser(_ context.Context, userID uint) ([]db.UserGroup, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.UserGroup{}
 	for groupID, members := range f.members {
 		if !members[userID] {
@@ -669,6 +731,8 @@ func (f *fakeStore) GroupMembershipsForUser(_ context.Context, userID uint) ([]d
 }
 
 func (f *fakeStore) GroupByID(_ context.Context, id uint) (*db.Group, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if group, ok := f.groups[id]; ok {
 		return group, nil
 	}
@@ -676,6 +740,8 @@ func (f *fakeStore) GroupByID(_ context.Context, id uint) (*db.Group, error) {
 }
 
 func (f *fakeStore) CreateGroup(_ context.Context, group *db.Group) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, existing := range f.groups {
 		if existing.Name == group.Name || (group.K8sName != "" && existing.K8sName == group.K8sName) {
 			return db.ErrConflict
@@ -690,6 +756,8 @@ func (f *fakeStore) CreateGroup(_ context.Context, group *db.Group) error {
 }
 
 func (f *fakeStore) DeleteGroup(_ context.Context, id uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	group, ok := f.groups[id]
 	if !ok {
 		return db.ErrNotFound
@@ -708,6 +776,8 @@ func (f *fakeStore) DeleteGroup(_ context.Context, id uint) error {
 }
 
 func (f *fakeStore) AddGroupMember(_ context.Context, groupID, userID uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.members[groupID] == nil {
 		f.members[groupID] = map[uint]bool{}
 	}
@@ -716,6 +786,8 @@ func (f *fakeStore) AddGroupMember(_ context.Context, groupID, userID uint) erro
 }
 
 func (f *fakeStore) RemoveGroupMember(_ context.Context, groupID, userID uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if !f.members[groupID][userID] {
 		return db.ErrNotFound
 	}
@@ -724,6 +796,8 @@ func (f *fakeStore) RemoveGroupMember(_ context.Context, groupID, userID uint) e
 }
 
 func (f *fakeStore) ListUserAccess(_ context.Context) ([]db.UserClusterAccess, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.UserClusterAccess{}
 	for _, grants := range f.access {
 		for _, grant := range grants {
@@ -734,6 +808,8 @@ func (f *fakeStore) ListUserAccess(_ context.Context) ([]db.UserClusterAccess, e
 }
 
 func (f *fakeStore) ListGroupAccess(_ context.Context) ([]db.GroupClusterAccess, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []db.GroupClusterAccess{}
 	for _, grants := range f.groupAccess {
 		for _, grant := range grants {
@@ -744,6 +820,8 @@ func (f *fakeStore) ListGroupAccess(_ context.Context) ([]db.GroupClusterAccess,
 }
 
 func (f *fakeStore) AssignUserAccess(_ context.Context, grant *db.UserClusterAccess) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.access[grant.UserID] == nil {
 		f.access[grant.UserID] = map[uint]db.UserClusterAccess{}
 	}
@@ -754,6 +832,8 @@ func (f *fakeStore) AssignUserAccess(_ context.Context, grant *db.UserClusterAcc
 }
 
 func (f *fakeStore) AssignGroupAccess(_ context.Context, grant *db.GroupClusterAccess) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.groupAccess[grant.GroupID] == nil {
 		f.groupAccess[grant.GroupID] = map[uint]db.GroupClusterAccess{}
 	}
@@ -764,6 +844,8 @@ func (f *fakeStore) AssignGroupAccess(_ context.Context, grant *db.GroupClusterA
 }
 
 func (f *fakeStore) RevokeUserAccess(_ context.Context, userID, clusterID uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if _, ok := f.access[userID][clusterID]; !ok {
 		return db.ErrNotFound
 	}
@@ -772,6 +854,8 @@ func (f *fakeStore) RevokeUserAccess(_ context.Context, userID, clusterID uint) 
 }
 
 func (f *fakeStore) RevokeGroupAccess(_ context.Context, groupID, clusterID uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if _, ok := f.groupAccess[groupID][clusterID]; !ok {
 		return db.ErrNotFound
 	}
@@ -785,6 +869,8 @@ func (f *fakeStore) RevokeGroupAccess(_ context.Context, groupID, clusterID uint
 }
 
 func (f *fakeStore) AppendAuditEvents(_ context.Context, events []db.AuditEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, event := range events {
 		event.ID = f.nextID
 		f.nextID++
@@ -794,6 +880,8 @@ func (f *fakeStore) AppendAuditEvents(_ context.Context, events []db.AuditEvent)
 }
 
 func (f *fakeStore) ListAuditEvents(_ context.Context, filter db.AuditFilter) ([]db.AuditEvent, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	matched := []db.AuditEvent{}
 	for _, event := range f.audit {
 		if filter.UserID != 0 && event.UserID != filter.UserID {
@@ -882,6 +970,8 @@ func (f *fakeStore) ExportAuditEvents(
 }
 
 func (f *fakeStore) AuditSummary(_ context.Context, since time.Time) (db.AuditStats, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	stats := db.AuditStats{Recorded: len(f.audit) > 0}
 	for _, event := range f.audit {
 		if event.At.Before(since) {
@@ -898,7 +988,16 @@ func (f *fakeStore) AuditSummary(_ context.Context, since time.Time) (db.AuditSt
 	return stats, nil
 }
 
+// auditCount is the size of the trail, for a test waiting on a background job.
+func (f *fakeStore) auditCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.audit)
+}
+
 func (f *fakeStore) PruneAuditEvents(_ context.Context, before time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.pruneErr != nil {
 		return 0, f.pruneErr
 	}
