@@ -401,22 +401,31 @@ export function ResourceDetailDrawer({
     enabled: !release && !refused && (tab === 'overview' || tab === 'describe'),
   })
 
-  // Closing on a half-typed manifest or set of values throws the edit away, so
-  // it asks first. Escape reaches the same guard, because the Sheet closes
-  // through it too.
-  const close = useCallback(async () => {
-    if (
-      dirty &&
-      !(await confirm({
-        title: 'Discard your unsaved changes?',
-        body: 'Closing discards what you typed.',
-        confirmLabel: 'Discard',
-      }))
-    ) {
-      return
-    }
-    onClose()
-  }, [confirm, dirty, onClose])
+  // Closing on a half-typed manifest or set of values throws the edit away, and
+  // so does opening another tab, so both ask first. Escape reaches the same
+  // guard, because the Sheet closes through it too.
+  const leaveEdit = useCallback(
+    (body: string, leave: () => void) => {
+      if (!dirty) {
+        leave()
+        return
+      }
+      void confirm({ title: 'Discard your unsaved changes?', body, confirmLabel: 'Discard' }).then(
+        (agreed) => {
+          if (agreed) leave()
+        },
+      )
+    },
+    [confirm, dirty],
+  )
+
+  const close = useCallback(
+    () => leaveEdit('Closing discards what you typed.', onClose),
+    [leaveEdit, onClose],
+  )
+
+  const openTab = (next: DetailTab) =>
+    leaveEdit('Leaving this tab discards what you typed.', () => setTab(next))
 
   const tabs: Array<{ value: DetailTab; label: string; count?: number }> = release
     ? // A release has two faces: what it is set to, and what it has been. The
@@ -462,11 +471,12 @@ export function ResourceDetailDrawer({
     tabs.splice(1, 0, { value: 'investigate', label: 'Investigate' })
   }
 
-  const investigate = () => {
-    setTab('investigate')
-    // The first time, the panel says where the logs go and waits to be told.
-    if (subject && !asked && wasTold(host)) void ask(subject, host, '')
-  }
+  const investigate = () =>
+    leaveEdit('Leaving this tab discards what you typed.', () => {
+      setTab('investigate')
+      // The first time, the panel says where the logs go and waits to be told.
+      if (subject && !asked && wasTold(host)) void ask(subject, host, '')
+    })
 
   // A reference in an answer. One to this same object changes the view; the
   // drawer is keyed by object, so any other is a new one that knows the way back.
@@ -651,7 +661,7 @@ export function ResourceDetailDrawer({
           rule, so the strip reads as the edge of the view it opens. */}
       <div className="sticky -top-4 z-10 -mx-5 -mt-4 flex shrink-0 flex-wrap items-end gap-x-3 border-b border-line-soft bg-surface px-5 pt-1">
         {tabs.length > 1 ? (
-          <Tabs<DetailTab> ariaLabel="Resource view" value={tab} onChange={setTab} options={tabs} />
+          <Tabs<DetailTab> ariaLabel="Resource view" value={tab} onChange={openTab} options={tabs} />
         ) : null}
 
         <div className="ml-auto flex min-h-10 min-w-0 flex-wrap items-center justify-end gap-2 py-1.5 empty:hidden">
