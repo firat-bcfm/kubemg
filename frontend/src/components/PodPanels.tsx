@@ -383,21 +383,31 @@ export function PodLogView({
   const [autoScroll, setAutoScroll] = useState(true)
   const bottom = useRef<HTMLDivElement | null>(null)
 
+  // The newest read. One that is slower than a change of container, or than
+  // starting to follow, answers for a log that is no longer on screen.
+  const reading = useRef(0)
+
   const load = useCallback(async () => {
+    const read = ++reading.current
     setLoading(true)
     try {
-      setLines(await fetchPodLogs(cluster.id, pod.namespace, pod.name, container))
+      const text = await fetchPodLogs(cluster.id, pod.namespace, pod.name, container)
+      if (read !== reading.current) return
+      setLines(text)
       setError(null)
     } catch (err) {
-      setError(errorMessage(err, 'Could not read the log.'))
+      if (read === reading.current) setError(errorMessage(err, 'Could not read the log.'))
     } finally {
-      setLoading(false)
+      if (read === reading.current) setLoading(false)
     }
   }, [cluster.id, pod.namespace, pod.name, container])
 
   useEffect(() => {
     if (following) return
     void load()
+    return () => {
+      reading.current += 1
+    }
   }, [load, following])
 
   // Following opens a streamed response and appends as it arrives. Aborting the
@@ -444,6 +454,8 @@ export function PodLogView({
             return next.length > 400_000 ? next.slice(-400_000) : next
           })
         }
+        // The container finished, or the connection did. Nothing is followed now.
+        if (!controller.signal.aborted) setFollowing(false)
       } catch (err) {
         if (controller.signal.aborted) return
         setError(err instanceof Error ? err.message : 'The log stream stopped.')

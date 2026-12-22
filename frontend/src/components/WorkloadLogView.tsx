@@ -176,7 +176,12 @@ export function WorkloadLogView({
     [targets],
   )
 
+  // The newest read. One that is slower than a change of container or of pods, or
+  // than starting to follow, answers for a view that is no longer on screen.
+  const reading = useRef(0)
+
   const load = useCallback(async () => {
+    const read = ++reading.current
     if (targets.length === 0) {
       setEntries([])
       return
@@ -207,16 +212,20 @@ export function WorkloadLogView({
           }
         }),
       )
+      if (read !== reading.current) return
       setEntries(merge([], batches.flat()))
       setFailures(failed)
     } finally {
-      setLoading(false)
+      if (read === reading.current) setLoading(false)
     }
   }, [cluster.id, targets, container, nextSeq])
 
   useEffect(() => {
     if (following) return
     void load()
+    return () => {
+      reading.current += 1
+    }
   }, [load, following])
 
   /*
