@@ -181,7 +181,9 @@ func (f *fakeStore) ExpireJitRequests(_ context.Context, now time.Time) ([]db.Ji
 		}
 		request.Status = db.JitStatusExpired
 		request.UpdatedAt = now
-		f.dropJitGrant(request.RequesterID, request.ClusterID)
+		if grant := f.jitGrants[request.RequesterID][request.ClusterID]; grant.ExpiresAt == nil || !grant.ExpiresAt.After(now) {
+			f.dropJitGrant(request.RequesterID, request.ClusterID)
+		}
 		expired = append(expired, *request)
 	}
 	return expired, nil

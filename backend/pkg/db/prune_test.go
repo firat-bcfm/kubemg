@@ -187,3 +187,36 @@ func TestPrunesDeleteOldestFirstInBatches(t *testing.T) {
 		}
 	}
 }
+
+// The fake store proves what the sweep means; this reads what it sends. The row
+// is shared with the next approval, so the delete has to name the window.
+func TestExpiringJitRequestsDeletesOnlyALapsedGrant(t *testing.T) {
+	gdb, err := gorm.Open(postgres.New(postgres.Config{Conn: &dryRunPool{}}),
+		&gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Callback().Query().After("gorm:query").Register("test:rows", func(tx *gorm.DB) {
+		if rows, ok := tx.Statement.Dest.(*[]JitRequest); ok {
+			*rows = []JitRequest{{ID: "a", RequesterID: 4, ClusterID: 7}, {ID: "b", RequesterID: 5, ClusterID: 8}}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var deletes []string
+	if err := gdb.Callback().Delete().After("gorm:delete").Register("test:record", func(tx *gorm.DB) {
+		deletes = append(deletes, tx.Dialector.Explain(tx.Statement.SQL.String(), tx.Statement.Vars...))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(gdb).ExpireJitRequests(context.Background(), time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`DELETE FROM "user_cluster_access" WHERE expires_at <= '2026-01-02 03:04:05' AND (user_id = 4 AND cluster_id = 7 AND source = 'jit')`,
+		`DELETE FROM "user_cluster_access" WHERE expires_at <= '2026-01-02 03:04:05' AND (user_id = 5 AND cluster_id = 8 AND source = 'jit')`,
+	}
+	if strings.Join(deletes, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("sent:\n%s\nwant:\n%s", strings.Join(deletes, "\n"), strings.Join(want, "\n"))
+	}
+}

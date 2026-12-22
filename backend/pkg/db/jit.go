@@ -260,7 +260,10 @@ func (s *Store) ExpireJitRequests(ctx context.Context, now time.Time) ([]JitRequ
 		ids := make([]string, 0, len(expired))
 		for _, request := range expired {
 			ids = append(ids, request.ID)
-			if err := deleteJitGrant(tx, request.RequesterID, request.ClusterID); err != nil {
+			// Only a row past its window. The next request for the same cluster
+			// can have been approved since, and it is stored in the same row.
+			lapsed := tx.Where("expires_at <= ?", now)
+			if err := deleteJitGrant(lapsed, request.RequesterID, request.ClusterID); err != nil {
 				return err
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -253,6 +254,41 @@ func TestJitRequestLifecycle(t *testing.T) {
 	// 5. The trail carries both steps, and names what was asked for and why.
 	assertAudited(t, env, jit.VerbRequest, dev.Username)
 	assertAudited(t, env, jit.VerbApprove, admin.Username)
+}
+
+// The next request for a cluster can be approved between a window ending and the
+// sweep that closes it. Both use the one row, and the sweep must leave it.
+func TestJitSweepKeepsAGrantApprovedAfterTheLastOneExpired(t *testing.T) {
+	start := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
+	clock := start
+	env := newJitEnv(t, func() time.Time { return clock })
+	admin := env.store.addUser("admin", "pw", db.RoleAdmin)
+	dev := env.store.addUser("dev", "pw", db.RoleUser)
+	cluster := env.store.addCluster("prod-eu", db.EnvProd)
+	env.store.grant(dev.ID, cluster.ID, db.K8sRoleView, nil)
+
+	approved := func() string {
+		created := decode[jitRequestResponse](t, env.do(t, http.MethodPost, "/api/v1/jit/requests",
+			env.tokenFor(t, dev), requestBody(cluster.ID, db.K8sRoleEdit, 30)))
+		if rec := env.do(t, http.MethodPost, "/api/v1/jit/requests/"+created.ID+"/approve",
+			env.tokenFor(t, admin), nil); rec.Code != http.StatusOK {
+			t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
+		}
+		return created.ID
+	}
+	approved()
+	clock = start.Add(31 * time.Minute)
+	second := approved()
+	env.engine.Sweep(t.Context())
+
+	access, err := env.store.AccessForUser(t.Context(), dev.ID)
+	if err != nil || access[cluster.ID].K8sRole != db.K8sRoleEdit {
+		t.Fatalf("after the sweep the role is %q (%v), want the one just approved", access[cluster.ID].K8sRole, err)
+	}
+	stored, err := env.store.JitRequestByID(t.Context(), second)
+	if err != nil || !slices.Contains(db.JitLiveStatuses, stored.Status) {
+		t.Fatalf("the second request reads %+v (%v), want it live", stored, err)
+	}
 }
 
 // TestJitExpiryRevertsAccess is criterion four: the window ends and the standing
