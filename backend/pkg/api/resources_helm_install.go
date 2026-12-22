@@ -120,7 +120,11 @@ func (s *server) installHelmRelease(c *gin.Context) {
 	// A release that already exists is an upgrade, and answering an install with
 	// one would be this console deciding on the operator's behalf that they
 	// meant something other than what they pressed.
-	if s.helmReleaseExists(c, user, cluster, grant, namespace, name) {
+	exists, ok := s.helmReleaseExists(c, user, cluster, grant, namespace, name)
+	if !ok {
+		return
+	}
+	if exists {
 		c.JSON(http.StatusConflict, gin.H{
 			"error": fmt.Sprintf("a release named %q already exists in %s - upgrade it instead",
 				name, namespace),
@@ -403,26 +407,18 @@ func (s *server) ensureHelmNamespace(c *gin.Context, user *db.User, cluster *db.
 	return report, true
 }
 
-// helmReleaseExists reports whether a release of that name is already stored. It
-// is a read that tolerates a refusal: a caller the cluster will not let list
-// Secrets is about to be refused by the write anyway, in the cluster's own
-// words, which is a better message than one this could produce.
+// helmReleaseExists reports whether a release of that name is already stored. A
+// read that fails is answered here and stops the install, as it stops `helm
+// install`: the release's own Secret is written last, so a conflict on it would
+// come after the running release's objects had been written over.
 func (s *server) helmReleaseExists(c *gin.Context, user *db.User, cluster *db.Cluster,
 	grant db.UserClusterAccess, namespace, name string,
-) bool {
-	resp, err := s.proxy.Call(c.Request.Context(), user, cluster, grant,
-		http.MethodGet, helmSecretsPath(namespace, name), nil, nil)
-	if err != nil || resp.Status < 200 || resp.Status >= 300 {
-		return false
+) (exists, ok bool) {
+	var items []map[string]any
+	if !fetchList(s, c, user, cluster, grant, helmSecretsPath(namespace, name), &items) {
+		return false, false
 	}
-
-	var list struct {
-		Items []map[string]any `json:"items"`
-	}
-	if err := json.Unmarshal(resp.Body, &list); err != nil {
-		return false
-	}
-	return len(helmStoredRevisionsOf(list.Items)) > 0
+	return len(helmStoredRevisionsOf(items)) > 0, true
 }
 
 // writeHelmRevision stores a release as the next revision's Secret, and marks

@@ -3,11 +3,14 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chartutil"
 
 	"github.com/kubemg/kubemg/backend/pkg/auth"
 	"github.com/kubemg/kubemg/backend/pkg/bastion"
@@ -141,6 +144,76 @@ func TestAVersionKubemgDoesNotHoldIsRefusedRatherThanFetchedBlind(t *testing.T) 
 		})
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected %d, got %d (%s)", http.StatusNotFound, rec.Code, rec.Body.String())
+	}
+}
+
+// An install that cannot find out whether the release exists has to stop there.
+// Going ahead writes the chart's objects over a running release's, and only the
+// release's own Secret, written last, would have refused.
+func TestAnInstallThatCannotCheckForTheReleaseWritesNothing(t *testing.T) {
+	archive, err := chartutil.Save(&chart.Chart{
+		Metadata: &chart.Metadata{APIVersion: "v2", Name: "web", Version: "1.0.0"},
+		Templates: []*chart.File{{Name: "templates/cm.yaml",
+			Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n")}},
+	}, t.TempDir())
+	if err != nil {
+		t.Fatalf("package the chart: %v", err)
+	}
+	repository := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, archive)
+	}))
+	t.Cleanup(repository.Close)
+
+	for _, tc := range []struct {
+		name    string
+		secrets int
+		want    int
+		writes  bool
+	}{
+		{"the cluster fails the read", http.StatusInternalServerError, http.StatusInternalServerError, false},
+		{"the cluster refuses the read", http.StatusForbidden, http.StatusForbidden, false},
+		{"there is no such release", http.StatusOK, http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newTestEnv(t)
+			admin := env.store.addUser("admin", "secret123", "admin")
+			cluster := env.store.addAgentCluster("edge", "dev", "agent-token")
+			env.store.helmRepos["charts"] = &db.HelmRepository{ID: 4, Name: "charts", URL: repository.URL}
+			env.store.helmCharts[4] = []db.HelmChart{
+				{RepositoryID: 4, Name: "web", Versions: `[{"version":"1.0.0","urls":["web-1.0.0.tgz"]}]`},
+			}
+			agent := attachAgent(t, env, cluster, func(path string, _ url.Values) (int, any) {
+				switch {
+				case strings.HasSuffix(path, "/secrets"):
+					return tc.secrets, map[string]any{"message": "etcd is unwell", "items": []any{}}
+				case path == "/version":
+					return http.StatusOK, map[string]any{"major": "1", "minor": "31", "gitVersion": "v1.31.4"}
+				case path == "/apis":
+					return http.StatusOK, map[string]any{"groups": []any{}}
+				case path == "/api/v1":
+					return http.StatusOK, map[string]any{"resources": []any{
+						map[string]any{"name": "configmaps", "kind": "ConfigMap", "namespaced": true},
+					}}
+				}
+				return http.StatusOK, map[string]any{}
+			})
+
+			rec := env.do(t, http.MethodPost,
+				"/api/v1/clusters/"+itoa(cluster.ID)+"/resources/helm/releases", env.tokenFor(t, admin),
+				map[string]any{"repository": "charts", "chart": "web", "version": "1.0.0", "name": "web", "namespace": "shop"})
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d (%s)", rec.Code, tc.want, rec.Body.String())
+			}
+			wrote := false
+			agent.mu.Lock()
+			defer agent.mu.Unlock()
+			for _, request := range agent.asked {
+				wrote = wrote || request.Method != http.MethodGet
+			}
+			if wrote != tc.writes {
+				t.Errorf("wrote to the cluster = %v, want %v", wrote, tc.writes)
+			}
+		})
 	}
 }
 
