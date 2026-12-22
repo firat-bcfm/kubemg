@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -146,19 +146,25 @@ export function SessionRecordings() {
     [clusterId, userId, search, openOnly, offset],
   )
 
+  // Every keystroke in the search asks again and answers can overtake each
+  // other, so only the latest question may fill the table.
+  const latest = useRef(0)
   const load = useCallback(async () => {
+    const asked = ++latest.current
     setLoading(true)
     try {
       const page = await fetchTerminalSessions(query)
+      if (asked !== latest.current) return
       setSessions(page.sessions)
       setTotal(page.total)
       setEnabled(page.recording_enabled)
       setScopedToSelf(page.scoped_to_self)
       setError(null)
     } catch (err) {
+      if (asked !== latest.current) return
       setError(errorMessage(err, 'Could not read the recorded sessions.'))
     } finally {
-      setLoading(false)
+      if (asked === latest.current) setLoading(false)
     }
   }, [query])
 

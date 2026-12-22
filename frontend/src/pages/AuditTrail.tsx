@@ -224,18 +224,24 @@ export function AuditTrail() {
     [clusterId, userId, verbs, status, search, namespace, failedOnly, streamsOnly, via, from, to, range, offset],
   )
 
+  // Every keystroke in the search asks again and answers can overtake each
+  // other, so only the latest question may fill the table.
+  const latest = useRef(0)
   const load = useCallback(async () => {
+    const asked = ++latest.current
     setLoading(true)
     try {
       const page = await fetchAudit(query)
+      if (asked !== latest.current) return
       setEvents(page.events)
       setTotal(page.total)
       setScopedToSelf(page.scoped_to_self)
       setError(null)
     } catch (err) {
+      if (asked !== latest.current) return
       setError(errorMessage(err, 'Could not read the audit trail.'))
     } finally {
-      setLoading(false)
+      if (asked === latest.current) setLoading(false)
     }
   }, [query])
 
