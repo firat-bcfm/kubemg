@@ -311,6 +311,9 @@ func stampRestart(object map[string]any, stamp string) string {
 	if template == nil {
 		return "the cluster returned a workload with no pod template to restart"
 	}
+	if rolloutPaused(object) {
+		return "its rollout is paused, so no pod would be replaced - resume it, then restart"
+	}
 
 	metadata, _ := template["metadata"].(map[string]any)
 	if metadata == nil {
@@ -324,6 +327,14 @@ func stampRestart(object map[string]any, stamp string) string {
 	}
 	annotations[restartedAtAnnotation] = stamp
 	return ""
+}
+
+// rolloutPaused reports whether a Deployment's rollout is held. A change to its
+// pod template is stored and nothing rolls until it is resumed, which is why
+// `kubectl rollout restart` and `undo` refuse one too.
+func rolloutPaused(object map[string]any) bool {
+	paused, _ := mapField(object, "spec")["paused"].(bool)
+	return paused
 }
 
 // suspendWorkload turns a schedule off or back on. It is the CronJob's own

@@ -124,6 +124,33 @@ func TestStampRestartRefusesAWorkloadWithNoTemplate(t *testing.T) {
 	}
 }
 
+// A paused Deployment stores the change and replaces no pod, so saying it is
+// rolling out would be wrong at the moment it is most relied on.
+func TestAPausedDeploymentIsNeitherRestartedNorRolledBack(t *testing.T) {
+	paused := func(value any) map[string]any {
+		return map[string]any{"spec": map[string]any{"paused": value, "template": map[string]any{}}}
+	}
+	target := map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{}}}}
+
+	object := paused(true)
+	if reason := stampRestart(object, "2026-07-28T09:00:00Z"); !strings.Contains(reason, "paused") {
+		t.Fatalf("restart: reason = %q, want the pause named", reason)
+	}
+	if template := mapField(object, "spec", "template"); len(template) != 0 {
+		t.Fatalf("a refused restart still changed the template: %v", template)
+	}
+	if reason := applyRolloutTarget(replicaSetRevisions, paused(true), target); !strings.Contains(reason, "paused") {
+		t.Fatalf("rollback: reason = %q, want the pause named", reason)
+	}
+
+	if reason := stampRestart(paused(false), "2026-07-28T09:00:00Z"); reason != "" {
+		t.Fatalf("a Deployment that is not paused was refused: %s", reason)
+	}
+	if reason := applyRolloutTarget(replicaSetRevisions, paused(false), target); reason != "" {
+		t.Fatalf("a Deployment that is not paused was refused: %s", reason)
+	}
+}
+
 // The action routes sit under the same group as `/pods/:pod`, and gin panics at
 // registration on a route conflict — so building the router is the check. They
 // are registered with the rest of the resource API, which exists only where

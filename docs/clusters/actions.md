@@ -44,7 +44,7 @@ When the cluster has an Argo CD console configured, the object's drawer links to
 ## What each action does
 
 - **Scale** changes only the replica count. Counts above **1000** are refused before reaching the cluster, as a guard against typos; the cluster's own quota still applies.
-- **Restart** stamps a `kubectl.kubernetes.io/restartedAt` annotation on the pod template, which makes the controller roll the pods. A workload with no pod template is refused.
+- **Restart** stamps a `kubectl.kubernetes.io/restartedAt` annotation on the pod template, which makes the controller roll the pods. A workload with no pod template is refused, and so is a Deployment whose rollout is paused: nothing would roll until it is resumed. A rollback is refused for the same reason.
 - **Suspend/resume** sets the CronJob's `suspend` field. Asking for the state it is already in is answered without a write.
 - **Run now** fires the schedule immediately (see below).
 

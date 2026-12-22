@@ -566,6 +566,9 @@ func applyRolloutTarget(style revisionStyle, live map[string]any, target map[str
 	if spec == nil {
 		return "the cluster returned a workload with no spec"
 	}
+	if rolloutPaused(live) {
+		return "its rollout is paused, so no pod would be replaced - resume it, then roll back"
+	}
 
 	restored := deepCopyMap(template)
 	stripPodTemplateHash(restored)
