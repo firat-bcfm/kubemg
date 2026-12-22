@@ -86,8 +86,8 @@ func (s *server) startPasswordNotices(ctx context.Context) {
 }
 
 // kickPasswordNotices runs a pass now, off the request, so a forced expiry is
-// mailed without waiting for the hour. The lease keeps it from racing the
-// timer's pass.
+// mailed without waiting for the hour. The lease keeps other replicas out, and
+// only them: it is renewed for whoever already holds it.
 func (s *server) kickPasswordNotices() {
 	if s.jobs == nil {
 		return
@@ -95,8 +95,11 @@ func (s *server) kickPasswordNotices() {
 	go s.sendPasswordNotices(s.jobs)
 }
 
-// sendPasswordNotices is one pass.
+// sendPasswordNotices is one pass. Passes in this process take turns, so the
+// second reads what the first recorded as sent.
 func (s *server) sendPasswordNotices(ctx context.Context) {
+	s.passwordNotices.Lock()
+	defer s.passwordNotices.Unlock()
 	held, err := s.store.AcquireLease(ctx, db.LeasePasswordNotices, s.instanceID, passwordNoticeLeaseTTL)
 	if err != nil || !held {
 		// A store error is "do not run", the lease's rule: every replica would

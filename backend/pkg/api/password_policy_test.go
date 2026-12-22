@@ -532,3 +532,37 @@ func TestAForcedExpiryIsMailedAsSuch(t *testing.T) {
 		t.Fatalf("forced expiry mail = %+v", sent)
 	}
 }
+
+// An administrator forcing an expiry runs a pass while the hourly one may still
+// be mailing. The lease does not separate them: this process holds it already.
+func TestOverlappingReminderPassesMailOnce(t *testing.T) {
+	store := newFakeStore()
+	store.settings[db.SettingPasswordMaxAgeDays] = "30"
+	store.smtp = &db.SMTPConfig{Host: "smtp.example.com", Port: 587, Security: "starttls", From: "k@example.com"}
+	user := store.addUser("devops", "password-1", db.RoleUser)
+	user.Email, user.PasswordChangedAt = "devops@example.com", daysAgo(28)
+
+	sending, finish := make(chan struct{}, 2), make(chan struct{})
+	s := &server{store: store, instanceID: "me", mail: func(context.Context, mailer.Config, mailer.Message) error {
+		sending <- struct{}{}
+		<-finish
+		return nil
+	}}
+	var passes sync.WaitGroup
+	pass := func() {
+		passes.Add(1)
+		go func() {
+			defer passes.Done()
+			s.sendPasswordNotices(context.Background())
+		}()
+	}
+	pass()
+	<-sending
+	pass()
+	time.Sleep(100 * time.Millisecond) // long enough for the second to get as far
+	close(finish)
+	passes.Wait()
+	if extra := len(sending); extra != 0 {
+		t.Fatalf("the same reminder was mailed %d times", 1+extra)
+	}
+}

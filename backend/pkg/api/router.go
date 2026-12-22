@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -607,6 +608,9 @@ type server struct {
 	// jobs is the background context, for work a request kicks off but must
 	// not wait for. Nil when this server runs no background work.
 	jobs context.Context
+	// passwordNotices is held by a pass of password reminders; see
+	// password_notices.go.
+	passwordNotices sync.Mutex
 }
 
 // wsTicketRoutes are the routes a WebSocket ticket authenticates, as gin
