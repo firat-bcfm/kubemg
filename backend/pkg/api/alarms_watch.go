@@ -143,17 +143,18 @@ type watermarkTable struct {
 	seen map[uint]time.Time
 }
 
-// advance reports whether an event is new, and records it as read. The first
-// call for a cluster establishes the mark and reports nothing new.
-func (w *watermarkTable) advance(clusterID uint, at time.Time) bool {
+// advance raises a cluster's mark to the newest event a pass read, and returns
+// the mark that pass is judged against: the one from before it. A cluster with
+// no mark yet gets one, and is reported as not known.
+func (w *watermarkTable) advance(clusterID uint, newest time.Time) (mark time.Time, known bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	mark, known := w.seen[clusterID]
-	if at.After(mark) {
-		w.seen[clusterID] = at
+	mark, known = w.seen[clusterID]
+	if newest.After(mark) {
+		w.seen[clusterID] = newest
 	}
-	return known && at.After(mark)
+	return mark, known
 }
 
 // establish records the pass boundary for a cluster the watcher has not read
@@ -325,13 +326,12 @@ func (s *server) listAlarmEvents(ctx context.Context, cluster db.Cluster) ([]eve
  * offerEvents hands the new events to the dispatcher, oldest first.
  *
  * The ordering is load-bearing and it was wrong before, in a way worth naming
- * because it was silent. `watermarks.advance` both tests an event and raises the
- * mark to it, so whichever event is offered first sets the floor for the rest of
- * the pass — and the list arrives in the API server's key order, which has
- * nothing to do with time. An event at T+50s reaching the loop before one at
- * T+30s therefore dropped the second, even though both were new since the last
- * pass. Sorting oldest-first makes every event in the window pass the mark it is
- * actually being compared against.
+ * because it was silent. Each event used to be tested against a mark the one
+ * before it had just raised, and the list arrives in the API server's key order,
+ * which has nothing to do with time: an event at T+50s reaching the loop before
+ * one at T+30s dropped the second, even though both were new since the last
+ * pass. Every event is now judged against the mark the pass began with, and the
+ * sort is what makes a pager show them in the order they happened.
  *
  * The events at the far end of the window are dropped by `alarmEventMaxAge`
  * rather than by the mark: a cluster whose clock is behind, or a list that
@@ -370,11 +370,20 @@ func selectAlarmEvents(
 		fresh = append(fresh, alarmCandidate{item: item, view: view, at: view.LastSeen.UTC()})
 	}
 
+	if len(fresh) == 0 {
+		return fresh
+	}
+
 	sort.SliceStable(fresh, func(a, b int) bool { return fresh[a].at.Before(fresh[b].at) })
+
+	// One mark for the whole pass. Most events are dated to the second, so the
+	// pods a lost node takes down share a timestamp, and judging each against a
+	// mark the one before it had raised would deliver only the first.
+	mark, known := watermarks.advance(clusterID, fresh[len(fresh)-1].at)
 
 	out := fresh[:0]
 	for _, entry := range fresh {
-		if !watermarks.advance(clusterID, entry.at) {
+		if !known || !entry.at.After(mark) {
 			continue
 		}
 		out = append(out, entry)

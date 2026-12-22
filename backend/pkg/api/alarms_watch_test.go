@@ -147,8 +147,8 @@ func candidateNames(entries []alarmCandidate) []string {
 /*
  * The bug this ordering fixes, pinned so it cannot come back.
  *
- * `watermarks.advance` both tests an event and raises the mark to it, so
- * whichever event is offered first sets the floor for the rest of the pass. The
+ * `watermarks.advance` used to test each event and raise the mark to it, so
+ * whichever event was offered first set the floor for the rest of the pass. The
  * API server returns an event list in **key order**, which has nothing to do
  * with time — so a newer event reaching the loop first used to raise the mark
  * past an older one that was still new since the last pass, and that second
@@ -172,6 +172,27 @@ func TestSelectAlarmEventsDeliversOutOfOrderArrivals(t *testing.T) {
 	// happened.
 	if got[0] != "early" || got[1] != "late" {
 		t.Fatalf("delivered %v, want oldest first", got)
+	}
+}
+
+// Most events are dated to the second, so pods that fail together share a
+// timestamp. Each of them is news, once.
+func TestSelectAlarmEventsDeliversEveryEventOfOneSecond(t *testing.T) {
+	now := time.Now().UTC()
+	watermarks := &watermarkTable{seen: map[uint]time.Time{1: now.Add(-5 * time.Minute)}}
+
+	second := now.Add(-time.Minute).Truncate(time.Second)
+	items := []eventObject{
+		alarmEvent("pod-a", second),
+		alarmEvent("pod-b", second),
+		alarmEvent("pod-c", second),
+	}
+
+	if got := candidateNames(selectAlarmEvents(1, items, watermarks, now)); len(got) != 3 {
+		t.Fatalf("delivered %v, want all three events of that second", got)
+	}
+	if got := candidateNames(selectAlarmEvents(1, items, watermarks, now)); len(got) != 0 {
+		t.Fatalf("second pass delivered %v, want nothing", got)
 	}
 }
 
