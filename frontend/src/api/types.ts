@@ -1938,14 +1938,14 @@ export interface HelmHistory {
  * What Helm actually did to one object during an install, an upgrade or a
  * rollback — the line `helm install`/`helm upgrade` prints per resource, named
  * in the cluster's own vocabulary. `message` carries the cluster's refusal when
- * `action` is `failed`.
+ * `action` is `failed`, and why the object was left in place when it is `kept`.
  */
 export interface HelmObjectReport {
   kind: string
   name: string
   namespace?: string
   source?: string
-  action: 'created' | 'configured' | 'unchanged' | 'deleted' | 'failed' | 'skipped'
+  action: 'created' | 'configured' | 'unchanged' | 'deleted' | 'kept' | 'failed' | 'skipped'
   hook?: boolean
   message?: string
 }

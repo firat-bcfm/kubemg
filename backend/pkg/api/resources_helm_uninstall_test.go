@@ -3,10 +3,12 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"helm.sh/helm/v3/pkg/chart"
 
 	"github.com/kubemg/kubemg/backend/pkg/db"
 	"github.com/kubemg/kubemg/backend/pkg/helm"
@@ -198,5 +200,169 @@ func TestUninstallRefusesAReleaseNameThatIsNotOne(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d (%s)", http.StatusBadRequest, rec.Code, rec.Body.String())
+	}
+}
+
+/* ------------------------------------------------- what a chart keeps --- */
+
+const keptClaimTemplate = `apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  annotations:
+    helm.sh/resource-policy: keep
+`
+
+const plainConfigTemplate = `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+`
+
+// storedRevision is the Secret Helm would have written for one revision of the
+// release `app`, holding a chart with these templates.
+func storedRevision(t *testing.T, revision int, templates ...string) map[string]any {
+	t.Helper()
+	loaded := &chart.Chart{Metadata: &chart.Metadata{APIVersion: "v2", Name: "demo", Version: "1.0.0"}}
+	for i, body := range templates {
+		loaded.Templates = append(loaded.Templates,
+			&chart.File{Name: "templates/" + itoa(uint(i)) + ".yaml", Data: []byte(body)})
+	}
+	rendered, err := helm.Render(loaded, nil, helm.ReleaseMeta{
+		Name: "app", Namespace: "shop", Revision: revision, IsInstall: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	document, err := helm.NewRelease("app", "shop", revision, loaded, nil, rendered, helm.StatusDeployed, "").Encode()
+	if err != nil {
+		t.Fatalf("encode release: %v", err)
+	}
+	payload, err := encodeHelmPayload(document)
+	if err != nil {
+		t.Fatalf("encode payload: %v", err)
+	}
+	return map[string]any{
+		"metadata": map[string]any{
+			"name": "sh.helm.release.v1.app.v" + itoa(uint(revision)), "namespace": "shop",
+			"labels": map[string]any{"owner": "helm", "name": "app", "version": itoa(uint(revision))},
+		},
+		"type": "helm.sh/release.v1",
+		"data": map[string]any{"release": payload},
+	}
+}
+
+// releaseCluster answers for a cluster holding these revisions, and accepts
+// every write.
+func releaseCluster(revisions ...map[string]any) func(string, url.Values) (int, any) {
+	return func(path string, _ url.Values) (int, any) {
+		switch {
+		case path == "/version":
+			return http.StatusOK, map[string]any{"major": "1", "minor": "31", "gitVersion": "v1.31.4"}
+		case path == "/apis":
+			return http.StatusOK, map[string]any{"groups": []any{}}
+		case path == "/api/v1":
+			return http.StatusOK, map[string]any{"resources": []any{
+				map[string]any{"name": "configmaps", "kind": "ConfigMap", "namespaced": true},
+				map[string]any{"name": "persistentvolumeclaims", "kind": "PersistentVolumeClaim", "namespaced": true},
+			}}
+		case strings.HasSuffix(path, "/secrets"):
+			return http.StatusOK, map[string]any{"items": revisions}
+		}
+		return http.StatusOK, map[string]any{}
+	}
+}
+
+func (a *scriptedAgent) deleted(name string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, request := range a.asked {
+		path, _, _ := strings.Cut(request.Path, "?")
+		if request.Method == http.MethodDelete && strings.HasSuffix(path, "/"+name) {
+			return true
+		}
+	}
+	return false
+}
+
+func actionOn(reports []objectReport, name string) string {
+	for _, report := range reports {
+		if report.Name == name {
+			return report.Action
+		}
+	}
+	return ""
+}
+
+func TestUninstallLeavesWhatItsChartKeeps(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.store.addUser("admin", "secret123", "admin")
+	cluster := env.store.addAgentCluster("edge", "dev", "agent-token")
+	agent := attachAgent(t, env, cluster, releaseCluster(storedRevision(t, 1, keptClaimTemplate, plainConfigTemplate)))
+
+	rec := env.do(t, http.MethodDelete,
+		"/api/v1/clusters/"+itoa(cluster.ID)+"/resources/helm/releases/app?namespace=shop", env.tokenFor(t, admin), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("uninstall: %d %s", rec.Code, rec.Body.String())
+	}
+	answer := decode[struct {
+		Objects []objectReport `json:"objects"`
+		Removed bool           `json:"removed"`
+		Message string         `json:"message"`
+	}](t, rec)
+
+	if agent.deleted("data") {
+		t.Fatal("the claim its chart keeps was deleted")
+	}
+	if got := actionOn(answer.Objects, "data"); got != actionKept {
+		t.Fatalf("the claim is reported as %q, want %q", got, actionKept)
+	}
+	// The console closes on the message, so it has to say what is still there.
+	if !strings.Contains(answer.Message, "PersistentVolumeClaim/data") {
+		t.Fatalf("message = %q, want the kept claim named", answer.Message)
+	}
+	// Everything that had to go went, so the release goes too.
+	if !agent.deleted("settings") || !answer.Removed || !agent.deleted("sh.helm.release.v1.app.v1") {
+		t.Fatalf("the rest of the release was not removed: %s", rec.Body.String())
+	}
+}
+
+// A rollback to a revision without an object removes it, by the same path an
+// upgrade does.
+func TestARevisionThatDropsAKeptObjectLeavesIt(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.store.addUser("admin", "secret123", "admin")
+	cluster := env.store.addAgentCluster("edge", "dev", "agent-token")
+	dropped := strings.Replace(plainConfigTemplate, "settings", "dropped", 1)
+	agent := attachAgent(t, env, cluster, releaseCluster(
+		storedRevision(t, 1, plainConfigTemplate),
+		storedRevision(t, 2, plainConfigTemplate, dropped, keptClaimTemplate),
+	))
+
+	rec := env.do(t, http.MethodPost,
+		"/api/v1/clusters/"+itoa(cluster.ID)+"/resources/helm/releases/app/rollback?namespace=shop", env.tokenFor(t, admin),
+		map[string]any{"revision": 1})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rollback: %d %s", rec.Code, rec.Body.String())
+	}
+	answer := decode[struct {
+		Objects []objectReport `json:"objects"`
+	}](t, rec)
+
+	if !agent.deleted("dropped") {
+		t.Fatalf("an ordinary object the revision drops has to go: %s", rec.Body.String())
+	}
+	if agent.deleted("data") || actionOn(answer.Objects, "data") != actionKept {
+		t.Fatalf("the claim its chart keeps has to stay, and be reported as kept: %s", rec.Body.String())
+	}
+}
+
+func TestUninstallFailureMessageDoesNotBlameAKeptObject(t *testing.T) {
+	got := uninstallFailureMessage([]objectReport{
+		{Kind: "PersistentVolumeClaim", Name: "data", Action: actionKept, Message: "left in place"},
+		{Kind: "Service", Name: "api", Action: actionSkipped, Message: "forbidden"},
+	})
+	if !strings.Contains(got, "Service/api") {
+		t.Fatalf("message = %q, want the object that could not be removed", got)
 	}
 }

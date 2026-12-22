@@ -64,6 +64,7 @@ const (
 	actionConfigured = "configured"
 	actionUnchanged  = "unchanged"
 	actionDeleted    = "deleted"
+	actionKept       = "kept"
 	actionFailed     = "failed"
 	actionSkipped    = "skipped"
 )
@@ -705,12 +706,19 @@ func (s *server) createObject(c *gin.Context, user *db.User, cluster *db.Cluster
 
 // removeObject deletes an object the previous revision owned and this one does
 // not. `Background` propagation, and the same word the delete route uses: a
-// DELETE marks an object, it does not remove it.
+// DELETE marks an object, it does not remove it. An object its chart marks
+// `helm.sh/resource-policy: keep` is left in place and reported as kept, which
+// is what `helm` does with it.
 func (s *server) removeObject(c *gin.Context, user *db.User, cluster *db.Cluster,
 	grant db.UserClusterAccess, discovery *clusterDiscovery, object helm.Object,
 ) objectReport {
 	report := objectReport{
 		Kind: object.Kind, Name: object.Name, Namespace: object.Namespace, Source: object.Source,
+	}
+	if object.Kept() {
+		report.Action = actionKept
+		report.Message = "left in place - its chart marks it helm.sh/resource-policy: keep"
+		return report
 	}
 
 	resource, err := discovery.resolve(object.APIVersion, object.Kind)

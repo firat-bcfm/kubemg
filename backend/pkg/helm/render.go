@@ -86,6 +86,26 @@ type Object struct {
 	YAML     string `json:"-"`
 }
 
+// resourcePolicyAnnotation is what a chart writes on an object that has to
+// outlive its release. Helm knows one value for it.
+const resourcePolicyAnnotation = "helm.sh/resource-policy"
+
+// Kept reports whether the chart asks for this object to be left in place when
+// the release that wrote it stops wanting it: a volume claim, or a CRD whose
+// deletion would take every custom resource with it.
+func (o Object) Kept() bool {
+	var parsed struct {
+		Metadata struct {
+			Annotations map[string]any `json:"annotations"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(o.Document, &parsed); err != nil {
+		return false
+	}
+	policy, _ := parsed.Metadata.Annotations[resourcePolicyAnnotation].(string)
+	return strings.EqualFold(strings.TrimSpace(policy), "keep")
+}
+
 // Ref is how one object is named in a report and matched across two revisions.
 // Namespace is part of it because a chart may install into more than one.
 func (o Object) Ref() string {

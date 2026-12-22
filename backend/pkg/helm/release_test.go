@@ -152,6 +152,27 @@ func TestARecordedManifestSplitsBackIntoTheObjectsItHolds(t *testing.T) {
 	}
 }
 
+func TestAnObjectSaysWhetherItsChartKeepsIt(t *testing.T) {
+	object := func(name, annotations string) string {
+		return "---\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: " + name + "\n" + annotations
+	}
+	objects, err := ManifestObjects(
+		object("kept", "  annotations:\n    helm.sh/resource-policy: keep\n")+
+			// Helm reads the value without regard to case or space.
+			object("shouted", "  annotations:\n    helm.sh/resource-policy: \" Keep \"\n")+
+			object("other-value", "  annotations:\n    helm.sh/resource-policy: delete\n")+
+			object("plain", ""), "shop")
+	if err != nil || len(objects) != 4 {
+		t.Fatalf("ManifestObjects = %d objects, %v", len(objects), err)
+	}
+	want := map[string]bool{"kept": true, "shouted": true, "other-value": false, "plain": false}
+	for _, o := range objects {
+		if o.Kept() != want[o.Name] {
+			t.Errorf("%s: Kept() = %v, want %v", o.Name, o.Kept(), want[o.Name])
+		}
+	}
+}
+
 func TestThreeDashesInsideAConfigFileIsNotADocumentBreak(t *testing.T) {
 	// `---` inside a block scalar is somebody's config file. A naive split cuts
 	// the ConfigMap in half and loses the object.

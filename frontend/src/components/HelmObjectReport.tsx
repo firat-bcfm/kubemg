@@ -81,7 +81,16 @@ export function HelmObjectTable({ objects }: { objects: ObjectReport[] }) {
               <Td>
                 <Pill tone={actionTone(object.action)}>{object.action}</Pill>
                 {object.message ? (
-                  <p className="mt-1 text-meta text-danger">{object.message}</p>
+                  <p
+                    className={
+                      // Kept is what the chart asked for, not a refusal.
+                      object.action === 'kept'
+                        ? 'mt-1 text-meta text-muted'
+                        : 'mt-1 text-meta text-danger'
+                    }
+                  >
+                    {object.message}
+                  </p>
                 ) : null}
               </Td>
             </Row>
@@ -99,6 +108,7 @@ function actionTone(action: ObjectReport['action']): Tone {
     case 'configured':
       return 'ok'
     case 'unchanged':
+    case 'kept':
     case 'skipped':
       return 'idle'
     case 'failed':

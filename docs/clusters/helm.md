@@ -38,7 +38,7 @@ Install from a [registered repository](#chart-repositories). The version is reso
 - Built-in kinds are merged so fields added by other controllers (an injected sidecar, an allocated `clusterIP`) survive. Custom resources get a JSON merge patch.
 - A field the chart stopped rendering is removed. A field the chart never wrote is left alone.
 - Writes carry the object's `resourceVersion`, so a concurrent change gives `409` instead of being overwritten.
-- Objects the previous revision wrote and this one does not are deleted last. A failed delete there does not fail the upgrade.
+- Objects the previous revision wrote and this one does not are deleted last. A failed delete there does not fail the upgrade. An object annotated `helm.sh/resource-policy: keep` is left in place and reported as `kept`.
 
 ??? info "Why it works this way"
     The merge is three-way: original is what the previous revision rendered, modified is this render, live is what the cluster holds. Writes are a full `PUT` because the tunnel carries one content type.
@@ -74,6 +74,7 @@ Install from a [registered repository](#chart-repositories). The version is reso
 !!! warning "What an uninstall leaves behind"
     - **`pre-delete` and `post-delete` hooks are not run.** The release records its rendered manifest, not the templates. The response says so every time.
     - **Anything the chart did not render stays**: PVCs a StatefulSet expanded, objects a controller created, and CRDs from `crds/`. `helm uninstall` leaves these too.
+    - **Anything the chart marks `helm.sh/resource-policy: keep` stays**, as with `helm uninstall`. It is reported as `kept`, and the release still counts as removed.
 
     There is no `--keep-history` mode.
 

@@ -119,7 +119,7 @@ func (s *server) uninstallHelmRelease(c *gin.Context) {
 		// revision dropped: Background propagation, and a 404 read as the
 		// desired state reached by somebody else rather than as a failure.
 		report := s.removeObject(c, user, cluster, grant, discovery, object)
-		if report.Action != actionDeleted {
+		if report.Action != actionDeleted && report.Action != actionKept {
 			complete = false
 		}
 		reports = append(reports, report)
@@ -147,7 +147,7 @@ func (s *server) uninstallHelmRelease(c *gin.Context) {
 		"hook_notice": helmUninstallHookNotice,
 	}
 	if complete {
-		body["message"] = name + " uninstalled - its objects are marked for deletion"
+		body["message"] = uninstalledMessage(name, reports)
 	} else {
 		body["message"] = name + " was not fully removed, so its release record was kept"
 		body["error"] = uninstallFailureMessage(reports)
@@ -244,13 +244,30 @@ func helmSecretName(secret map[string]any) string {
 	return name
 }
 
+// uninstalledMessage says what a finished uninstall did. What the chart asked to
+// keep is named, because the console closes on this sentence and nothing else
+// would say that those objects are still there.
+func uninstalledMessage(name string, reports []objectReport) string {
+	message := name + " uninstalled - its objects are marked for deletion"
+	kept := make([]string, 0, 2)
+	for _, report := range reports {
+		if report.Action == actionKept {
+			kept = append(kept, report.Kind+"/"+report.Name)
+		}
+	}
+	if len(kept) == 0 {
+		return message
+	}
+	return message + ". Left in place, as its chart asks: " + strings.Join(kept, ", ")
+}
+
 // uninstallFailureMessage names what stopped, in the cluster's own words. Every
 // object is attempted — unlike an install, where a failure stops the run,
 // because the objects being removed do not depend on each other's success and
 // stopping would leave more behind, not less.
 func uninstallFailureMessage(reports []objectReport) string {
 	for _, report := range reports {
-		if report.Action == actionDeleted {
+		if report.Action == actionDeleted || report.Action == actionKept {
 			continue
 		}
 		return fmt.Sprintf("%s/%s could not be removed: %s",
