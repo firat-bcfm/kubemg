@@ -140,6 +140,13 @@ export function HelmValuesPanel({
     }
   }
 
+  // Out of a form, the box shows the release's own values again. Left as typed,
+  // an edit nobody saved would read, and copy, as what is deployed.
+  function discard(leave: (open: boolean) => void) {
+    leave(false)
+    setDraft(values?.yaml ?? '')
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(draft)
@@ -236,7 +243,7 @@ export function HelmValuesPanel({
                 <Undo2 aria-hidden="true" className="size-3.5" />
                 Revert
               </Button>
-              <Button type="button" size="sm" onClick={() => setEditing(false)} disabled={saving}>
+              <Button type="button" size="sm" onClick={() => discard(setEditing)} disabled={saving}>
                 Cancel
               </Button>
               <Button
@@ -258,7 +265,7 @@ export function HelmValuesPanel({
 
           {upgrading ? (
             <>
-              <Button type="button" size="sm" onClick={() => setUpgrading(false)} disabled={saving}>
+              <Button type="button" size="sm" onClick={() => discard(setUpgrading)} disabled={saving}>
                 Cancel
               </Button>
               <Button
