@@ -740,3 +740,27 @@ func TestADroppedDeliveryReleasesItsCooloff(t *testing.T) {
 		t.Fatal("a released claim must let the next occurrence through")
 	}
 }
+
+// Observe is called from every proxied request at once, so the drop count has to
+// add up whoever is counting.
+func TestDropsAreCountedFromEveryRequestAtOnce(t *testing.T) {
+	store := &fakeAlarmStore{rules: []db.AlarmRule{{ID: 1, Enabled: true}}}
+	d := newTestDispatcher(t, store) // no Run: the queue can only fill
+
+	const callers, each = 16, 200
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range each {
+				d.Observe(Signal{})
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got, want := d.dropped.Load(), int64(callers*each-alarmQueueSize); got != want {
+		t.Fatalf("dropped = %d, want %d", got, want)
+	}
+}

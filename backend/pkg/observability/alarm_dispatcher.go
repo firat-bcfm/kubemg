@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kubemg/kubemg/backend/pkg/db"
@@ -172,8 +173,9 @@ type Dispatcher struct {
 	// recipient the first five minutes of every incident.
 	origin string
 
-	queue   chan Signal
-	dropped int64
+	queue chan Signal
+	// dropped is atomic because Observe runs on every request at once.
+	dropped atomic.Int64
 
 	mu       sync.RWMutex
 	rules    []db.AlarmRule
@@ -257,10 +259,9 @@ func (d *Dispatcher) Observe(signal Signal) {
 	select {
 	case d.queue <- signal:
 	default:
-		d.dropped++
-		if d.dropped == 1 || d.dropped%100 == 0 {
+		if n := d.dropped.Add(1); n == 1 || n%100 == 0 {
 			d.logger.Error("alarm queue is full, dropping signals",
-				slog.Int64("dropped_total", d.dropped))
+				slog.Int64("dropped_total", n))
 		}
 	}
 }
