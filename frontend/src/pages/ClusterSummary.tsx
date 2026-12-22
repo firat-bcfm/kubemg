@@ -85,10 +85,6 @@ export function ClusterSummary() {
   const { id } = useParams<{ id: string }>()
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
-  // A health check answers with the cluster as it now is, and that answer is
-  // newer than anything cached — so it wins until the page moves to another
-  // cluster.
-  const [checked, setChecked] = useState<Cluster | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -121,12 +117,14 @@ export function ClusterSummary() {
     { live: true },
   )
 
+  const openId = useRef(clusterId)
   useEffect(() => {
-    setChecked(null)
+    openId.current = clusterId
+    setChecking(false)
     setCheckError(null)
   }, [clusterId])
 
-  const cluster = checked ?? query.data
+  const cluster = query.data
   const error = !valid
     ? 'That cluster id is not valid.'
     : (checkError ?? (query.error ? errorMessage(query.error, 'Could not load this cluster.') : null))
@@ -134,12 +132,19 @@ export function ClusterSummary() {
   async function check() {
     setChecking(true)
     try {
-      setChecked(await checkCluster(clusterId))
+      await checkCluster(clusterId)
+      if (openId.current !== clusterId) return
       setCheckError(null)
+      // The server records what the check found, so the page re-reads it rather
+      // than holding the answer: a copy held here would stay on screen over
+      // every live read after it.
+      await query.refresh()
     } catch (err) {
-      setCheckError(errorMessage(err, 'Could not check this cluster.'))
+      if (openId.current === clusterId) {
+        setCheckError(errorMessage(err, 'Could not check this cluster.'))
+      }
     } finally {
-      setChecking(false)
+      if (openId.current === clusterId) setChecking(false)
     }
   }
 
