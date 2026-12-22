@@ -132,14 +132,11 @@ func (s *stream) take(chunk protocol.StreamData) {
 }
 
 // openStream services a stream_open frame. It runs on its own goroutine, so a
-// watch that lasts an hour does not hold up anything else.
-func (c *Client) openStream(ctx context.Context, id string, open protocol.StreamOpen, out *writer) {
-	ctx, cancel := context.WithCancel(ctx)
-
-	s := newStream(id, cancel, open.Upgrade)
-	c.streams.add(id, s)
+// watch that lasts an hour does not hold up anything else. The stream is already
+// registered, by the read loop, and ctx is the one closing it cancels.
+func (c *Client) openStream(ctx context.Context, s *stream, open protocol.StreamOpen, out *writer) {
 	defer func() {
-		c.streams.remove(id)
+		c.streams.remove(s.id)
 		s.close()
 	}()
 

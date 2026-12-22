@@ -420,11 +420,17 @@ func (c *Client) pump(ctx context.Context, conn *websocket.Conn, parts, binary b
 			if msg.StreamOpen == nil {
 				continue
 			}
+			// Registered here rather than on the stream's own goroutine: the
+			// close can be the very next frame, and one that finds no stream is
+			// dropped, leaving a watch open that nobody is reading.
+			streamCtx, cancel := context.WithCancel(ctx)
+			s := newStream(msg.ID, cancel, msg.StreamOpen.Upgrade)
+			c.streams.add(msg.ID, s)
 			wg.Add(1)
-			go func(id string, open protocol.StreamOpen) {
+			go func(open protocol.StreamOpen) {
 				defer wg.Done()
-				c.openStream(ctx, id, open, out)
-			}(msg.ID, *msg.StreamOpen)
+				c.openStream(streamCtx, s, open, out)
+			}(*msg.StreamOpen)
 
 		case protocol.MessageStreamData:
 			if msg.StreamData == nil {
