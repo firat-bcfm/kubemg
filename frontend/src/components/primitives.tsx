@@ -7,6 +7,7 @@ import type {
   ReactNode,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
+  KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { Link } from 'react-router'
 import type { LucideIcon } from 'lucide-react'
@@ -355,7 +356,10 @@ export function RowMenu({
       if (!menuRef.current?.contains(target)) setOpen(false)
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
     }
     function onReposition() {
       const box = triggerRef.current?.getBoundingClientRect()
@@ -372,6 +376,34 @@ export function RowMenu({
       window.removeEventListener('resize', onReposition)
     }
   }, [open])
+
+  const items = () =>
+    Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+
+  // The menu is drawn at the end of the page, far from its trigger in the tab
+  // order, so opening it has to carry the focus along.
+  useEffect(() => {
+    if (open) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+  }, [open])
+
+  function onMenuKeyDown(event: ReactKeyboardEvent) {
+    const all = items()
+    const at = all.indexOf(document.activeElement as HTMLElement)
+    const to = {
+      ArrowDown: (at + 1) % all.length,
+      ArrowUp: (at - 1 + all.length) % all.length,
+      Home: 0,
+      End: all.length - 1,
+    }[event.key]
+    if (to !== undefined) {
+      event.preventDefault()
+      all[to]?.focus()
+    } else if (event.key === 'Tab') {
+      // Tab leaves a menu, and goes on from where the menu was opened.
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+  }
 
   return (
     <>
@@ -397,7 +429,13 @@ export function RowMenu({
               ref={menuRef}
               role="menu"
               aria-label={label}
-              onClick={() => setOpen(false)}
+              onKeyDown={onMenuKeyDown}
+              onClick={() => {
+                setOpen(false)
+                // Before whatever the action opens takes the focus, so that
+                // closing that has somewhere to give it back to.
+                triggerRef.current?.focus()
+              }}
               style={{ top: rect.top, right: rect.right }}
               className="pop-in card fixed z-40 flex w-48 flex-col gap-0.5 p-1 lift"
             >
