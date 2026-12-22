@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +164,27 @@ func TestParseAgentURL(t *testing.T) {
 		if err := ParseAgentURL(raw); (err == nil) != ok {
 			t.Errorf("ParseAgentURL(%q) = %v, want ok=%t", raw, err, ok)
 		}
+	}
+}
+
+// deploy/compose passes every one of these through, empty when the operator set
+// nothing. Empty has to mean the default, not an empty value.
+func TestAnEmptySettingFromComposeKeepsItsDefault(t *testing.T) {
+	forwarded := []string{
+		"KUBEMG_TLS_SUPPLIED_DIR", "KUBEMG_ALLOW_INSECURE", "KUBEMG_AGENT_CA_BUNDLE", "KUBEMG_TRUSTED_PROXIES",
+		"KUBEMG_SHELL_IMAGE", "KUBEMG_DEBUG_IMAGE", "KUBEMG_AUDIT_RETENTION_DAYS",
+		"KUBEMG_SESSION_RECORDING_INPUT", "KUBEMG_SECRET_KEY_PREVIOUS",
+		"KUBEMG_RESOURCE_CACHE_TTL", "KUBEMG_EVENT_CACHE_TTL",
+	}
+	for _, name := range forwarded {
+		t.Setenv(name, "") // restores the caller's value afterwards
+		os.Unsetenv(name)
+	}
+	unset := Load()
+	for _, name := range forwarded {
+		t.Setenv(name, "")
+	}
+	if empty := Load(); !reflect.DeepEqual(empty, unset) {
+		t.Fatalf("empty settings changed the configuration:\n got %+v\nwant %+v", empty, unset)
 	}
 }

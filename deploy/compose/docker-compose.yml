@@ -118,6 +118,13 @@ services:
       # Every hostname and IP the certificate must be valid for. A cluster
       # dialling a name that is not in here fails the handshake.
       - KUBEMG_TLS_HOSTS=${KUBEMG_TLS_HOSTS:-}
+      # Left empty, these and the ones below keep the server's own defaults.
+      - KUBEMG_TLS_SUPPLIED_DIR=${KUBEMG_TLS_SUPPLIED_DIR:-}
+      - KUBEMG_ALLOW_INSECURE=${KUBEMG_ALLOW_INSECURE:-}
+      - KUBEMG_AGENT_CA_BUNDLE=${KUBEMG_AGENT_CA_BUNDLE:-}
+      # The proxies whose X-Forwarded-For is believed. Without it the audit
+      # trail records the proxy's address for everybody behind one.
+      - KUBEMG_TRUSTED_PROXIES=${KUBEMG_TRUSTED_PROXIES:-}
 
       # Where clusters pull the agent from. Point this at an internal mirror for
       # an air-gapped install; it is written into the manifests operators apply.
@@ -126,17 +133,30 @@ services:
       # The name of a pull secret in that namespace, for a mirror that requires
       # authentication. Only the name: the Secret is created on each cluster.
       - KUBEMG_AGENT_IMAGE_PULL_SECRET=${KUBEMG_AGENT_IMAGE_PULL_SECRET:-}
+      # The browser shell's image and the one a pod debug container runs, which
+      # clusters pull as well.
+      - KUBEMG_SHELL_IMAGE=${KUBEMG_SHELL_IMAGE:-}
+      - KUBEMG_DEBUG_IMAGE=${KUBEMG_DEBUG_IMAGE:-}
+
+      # How many days of the audit trail are kept.
+      - KUBEMG_AUDIT_RETENTION_DAYS=${KUBEMG_AUDIT_RETENTION_DAYS:-}
 
       # Recordings are encrypted at rest. Without a key they are written in the
       # clear — set one, and keep it somewhere other than this host, since a key
       # stored beside the ciphertext protects nobody.
       - KUBEMG_SESSION_RECORDING_ENABLED=${KUBEMG_SESSION_RECORDING_ENABLED:-true}
       - KUBEMG_SESSION_RECORDING_KEY=${KUBEMG_SESSION_RECORDING_KEY:-}
+      - KUBEMG_SESSION_RECORDING_INPUT=${KUBEMG_SESSION_RECORDING_INPUT:-}
 
       # Credentials stored in the database are encrypted at rest under this key.
       # Without it they are stored in the clear; once set, the server will not
       # start without the same key. Back it up separately from postgres-data.
       - KUBEMG_SECRET_KEY=${KUBEMG_SECRET_KEY:-}
+      # The key it replaces, set only for the restart that rotates it.
+      - KUBEMG_SECRET_KEY_PREVIOUS=${KUBEMG_SECRET_KEY_PREVIOUS:-}
+
+      - KUBEMG_RESOURCE_CACHE_TTL=${KUBEMG_RESOURCE_CACHE_TTL:-}
+      - KUBEMG_EVENT_CACHE_TTL=${KUBEMG_EVENT_CACHE_TTL:-}
 
       - GIN_MODE=release
 
