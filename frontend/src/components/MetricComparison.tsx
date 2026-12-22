@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Minus, RefreshCw } from 'lucide-react'
 import { compareMetrics, queryError, unconfigured } from '../api/client'
 import type { Cluster, CompareResult, CompareRow, MetricKind, MetricUnit } from '../api/types'
@@ -55,19 +55,26 @@ export function MetricComparison({
   const [error, setError] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
 
+  // The newest question. A week takes longer to rank than an hour, so an answer
+  // to the one before can arrive last.
+  const asked = useRef(0)
+
   const load = useCallback(async () => {
+    const question = ++asked.current
     setLoading(true)
     try {
       const response = await compareMetrics(cluster.id, kind, { namespace, range })
+      if (question !== asked.current) return
       setResult(response.result)
       setError(null)
       setMissing(false)
     } catch (err) {
+      if (question !== asked.current) return
       setMissing(unconfigured(err))
       setError(queryError(err, 'Could not rank this reading for the window.'))
       setResult(null)
     } finally {
-      setLoading(false)
+      if (question === asked.current) setLoading(false)
     }
   }, [cluster.id, kind, namespace, range])
 
