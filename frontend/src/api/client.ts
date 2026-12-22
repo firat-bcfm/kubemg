@@ -1,4 +1,5 @@
 import axios from 'axios'
+import type { InternalAxiosRequestConfig } from 'axios'
 import type { CustomResourceRef, ResourceKey } from '../lib/resources'
 import { ALL_NAMESPACES } from '../lib/resources'
 import type { TimeRangeId } from '../lib/timerange'
@@ -338,24 +339,33 @@ export async function withReadReport<T>(
 ): Promise<{ value: T; report: ReadReport }> {
   const previous = readReport
   const report: { truncatedAt?: number } = {}
+  let reading: Promise<T>
   readReport = report
   try {
-    return { value: await run(), report }
+    reading = run()
   } finally {
+    // Put back before anything is awaited. Two pages' reads overlap, and one
+    // left set would collect the other's answers. A request keeps the report it
+    // was made under, so only the ones `run` makes before it awaits are counted.
     readReport = previous
   }
+  return { value: await reading, report }
 }
 
+/** Which block asked for each request. */
+const reportOf = new WeakMap<object, { truncatedAt?: number }>()
+
 /** noteTruncation folds one response's bound into the block's report. */
-function noteTruncation(body: unknown) {
-  if (readReport === null || typeof body !== 'object' || body === null) return
+function noteTruncation(request: object, body: unknown) {
+  const report = reportOf.get(request)
+  if (!report || typeof body !== 'object' || body === null) return
   const payload = body as { truncated?: boolean; truncated_at?: number }
   if (payload.truncated !== true) return
   const at = typeof payload.truncated_at === 'number' ? payload.truncated_at : 0
-  readReport.truncatedAt = Math.max(readReport.truncatedAt ?? 0, at)
+  report.truncatedAt = Math.max(report.truncatedAt ?? 0, at)
 }
 
-http.interceptors.request.use((config) => {
+const prepareRequest = (config: InternalAxiosRequestConfig) => {
   const token = readToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -363,12 +373,16 @@ http.interceptors.request.use((config) => {
   if (freshDepth > 0) {
     config.headers['Cache-Control'] = 'no-cache'
   }
+  if (readReport !== null) reportOf.set(config, readReport)
   return config
-})
+}
+// Synchronous, so that a request is prepared inside the block that made it. By
+// default it would run a moment later, when both blocks above are already over.
+http.interceptors.request.use(prepareRequest, null, { synchronous: true })
 
 http.interceptors.response.use(
   (response) => {
-    noteTruncation(response.data)
+    noteTruncation(response.config, response.data)
     return response
   },
   (error: unknown) => {
