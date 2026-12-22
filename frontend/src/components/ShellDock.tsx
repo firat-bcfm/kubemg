@@ -80,10 +80,13 @@ export function ShellDock() {
     setBusy(true)
 
     let cancelled = false
+    let started = false
     void (async () => {
       try {
         const next = await startShell(clusterId)
-        if (!cancelled) setState(next)
+        if (cancelled) return
+        started = true
+        setState(next)
       } catch (cause) {
         if (!cancelled) setError(errorMessage(cause, 'Could not start a shell.'))
       } finally {
@@ -92,6 +95,9 @@ export function ShellDock() {
     })()
     return () => {
       cancelled = true
+      // Hidden before it answered, or after it failed: there is no session here
+      // to come back to, so opening the dock again has to ask again.
+      if (!started) shownFor.current = null
     }
   }, [dock.open, clusterId])
 

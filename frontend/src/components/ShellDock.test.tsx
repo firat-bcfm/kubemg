@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ShellState } from '../api/types'
@@ -15,15 +15,26 @@ import { ShellDock } from './ShellDock'
  * prompt whose every kubectl hangs says nothing by itself.
  */
 
-const shell = vi.hoisted(() => ({ next: null as ShellState | null }))
+const shell = vi.hoisted(() => ({
+  next: null as ShellState | null,
+  start: null as null | (() => Promise<ShellState>),
+  starts: 0,
+}))
 vi.mock('../api/client', () => ({
-  startShell: () => Promise.resolve(shell.next),
+  startShell: () => {
+    shell.starts += 1
+    return shell.start ? shell.start() : Promise.resolve(shell.next)
+  },
   fetchShell: () => Promise.resolve(shell.next),
   stopShell: () => Promise.resolve(),
   errorMessage: (_cause: unknown, fallback: string) => fallback,
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  shell.start = null
+  shell.starts = 0
+})
 
 function starting(kubectl_url?: string): ShellState {
   return {
@@ -71,5 +82,45 @@ describe('ShellDock', () => {
 
     expect(await screen.findByText(/The shell is starting/)).not.toBeNull()
     expect(screen.queryByText(/kubectl here connects to/)).toBeNull()
+  })
+
+  // Starting can take most of a minute, which is long enough to hide the dock
+  // and come back. The answer to the hidden dock is dropped, so opening it again
+  // has to ask again or it waits on nothing.
+  it.each([
+    ['was hidden before the shell answered', () => new Promise<ShellState>(() => {})],
+    ['failed to start one', () => Promise.reject(new Error('no'))],
+  ])('asks again when it is reopened after it %s', async (_case, first) => {
+    const at = (open: boolean) => (
+      <ShellDockContext.Provider value={{ ...dock, open }}>
+        <ShellDock />
+      </ShellDockContext.Provider>
+    )
+    shell.start = first
+    const view = render(at(true))
+    await act(async () => {})
+    expect(shell.starts).toBe(1)
+
+    view.rerender(at(false))
+    shell.start = null
+    shell.next = starting()
+    view.rerender(at(true))
+    expect(await screen.findByText(/The shell is starting/)).not.toBeNull()
+    expect(shell.starts).toBe(2)
+  })
+
+  it('does not start a second shell when one that is coming up is hidden and reopened', async () => {
+    const at = (open: boolean) => (
+      <ShellDockContext.Provider value={{ ...dock, open }}>
+        <ShellDock />
+      </ShellDockContext.Provider>
+    )
+    shell.next = starting()
+    const view = render(at(true))
+    await screen.findByText(/The shell is starting/)
+    view.rerender(at(false))
+    view.rerender(at(true))
+    await screen.findByText(/The shell is starting/)
+    expect(shell.starts).toBe(1)
   })
 })
