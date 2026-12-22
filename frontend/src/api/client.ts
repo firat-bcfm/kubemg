@@ -274,6 +274,11 @@ export function isSessionInvalid(error: unknown): boolean {
   return code === SESSION_INVALID
 }
 
+/** The request got no answer, or a 5xx: nothing was said about what it asked. */
+export function isServerUnavailable(error: unknown): boolean {
+  return axios.isAxiosError(error) && (!error.response || error.response.status >= 500)
+}
+
 export function isPasswordChangeRequired(error: unknown): boolean {
   if (!axios.isAxiosError(error) || error.response?.status !== 403) return false
   const code = (error.response.data as { code?: string } | undefined)?.code

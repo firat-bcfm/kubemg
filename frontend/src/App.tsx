@@ -72,10 +72,13 @@ const {
 } = rarePages
 
 function RestoringSession() {
+  const { serverUnavailable } = useAuth()
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-3 bg-bg">
       <Lockup className="text-[18px] text-fg" />
-      <p className="label">Restoring session…</p>
+      <p className="label">
+        {serverUnavailable ? 'Waiting for the server…' : 'Restoring session…'}
+      </p>
     </div>
   )
 }

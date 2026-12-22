@@ -5,6 +5,8 @@ export interface AuthState {
   user: User | null
   /** True until the stored token has been checked against the server. */
   loading: boolean
+  /** Whether that check is still waiting on a server that did not answer it. */
+  serverUnavailable?: boolean
   /**
    * The password step. It resolves to null when the password was the whole
    * sign-in, and to a challenge when a second factor is still owed — in which
