@@ -164,3 +164,22 @@ func TestParseAgentURL(t *testing.T) {
 		}
 	}
 }
+
+// An unquoted value ends at a space, and a backslash or quote in it changes what
+// is read. The defaults and anything plain are written as they always were.
+func TestDSNQuotesWhatWouldBeMisread(t *testing.T) {
+	for password, want := range map[string]string{
+		"plain":                 `password=plain dbname=`,
+		"p@ss=w#rd":             `password=p@ss=w#rd dbname=`,
+		"":                      `password='' dbname=`,
+		"two words":             `password='two words' dbname=`,
+		"it's":                  `password='it\'s' dbname=`,
+		`back\slash`:            `password='back\\slash' dbname=`,
+		"x sslmode=disable":     `password='x sslmode=disable' dbname=`,
+		"'quoted by the owner'": `password='quoted by the owner' dbname=`,
+	} {
+		if dsn := (DB{Password: password}).DSN(); !strings.Contains(dsn, want) {
+			t.Errorf("%q: DSN %q, want it to contain %q", password, dsn, want)
+		}
+	}
+}

@@ -42,8 +42,21 @@ type DB struct {
 func (d DB) DSN() string {
 	return fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		d.Host, d.Port, d.User, d.Password, d.Name, d.SSLMode,
+		dsnValue(d.Host), dsnValue(d.Port), dsnValue(d.User), dsnValue(d.Password), dsnValue(d.Name), dsnValue(d.SSLMode),
 	)
+}
+
+// dsnValue quotes a value the connection string would otherwise end early or
+// read differently: a space, a quote or a backslash in a password. One that is
+// already in quotes is left alone, since that was the only way to pass a space.
+func dsnValue(value string) string {
+	if len(value) > 1 && strings.HasPrefix(value, "'") && strings.HasSuffix(value, "'") {
+		return value
+	}
+	if value != "" && !strings.ContainsAny(value, " \t\r\n\v\f'\\") {
+		return value
+	}
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 
 // Config is the fully resolved backend configuration.
