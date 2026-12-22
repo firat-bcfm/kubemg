@@ -309,6 +309,9 @@ func (a *app) login(ctx context.Context, args []string) error {
 	}); err != nil {
 		return fmt.Errorf("signed in, but could not save the session: %w", err)
 	}
+	// The cached credentials belong to the session this one replaces, which may
+	// have been somebody else's; kubectl would go on using them until they expire.
+	a.store.ForgetCredentials(resolved)
 	fmt.Fprintf(a.stdout, "Signed in to %s as %s until %s.\n", resolved, approved.User.Username,
 		approved.ExpiresAt.Local().Format("Mon 15:04"))
 	fmt.Fprintln(a.stdout, "Next: kubemg update-kubeconfig   (lists your clusters and asks which to add)")

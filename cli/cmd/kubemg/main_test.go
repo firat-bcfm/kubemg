@@ -282,6 +282,38 @@ func TestTheExecPluginCachesAndRenews(t *testing.T) {
 	}
 }
 
+// Signing in again may be as somebody else. A credential cached under the
+// session before it would keep kubectl acting as that person until it expired.
+func TestSigningInAgainStopsUsingThePreviousSessionsCredentials(t *testing.T) {
+	srv := newFakeServer(t)
+	h := newHarness(t)
+	other := "https://other.example.com"
+	h.app.store.SaveCredential(other, 7, false, store.Credential{Token: "kept", ExpiresAt: time.Now().Add(time.Hour)})
+
+	h.run("login", "--server", srv.URL, "--no-browser", "--ca-file", caFile(t, srv))
+	h.run("credential", "--server", srv.URL, "--cluster-id", "7")
+	h.run("credential", "--server", srv.URL, "--cluster-id", "7", "--read-only")
+	if srv.minted.Load() != 2 {
+		t.Fatalf("minted %d times before the second sign-in", srv.minted.Load())
+	}
+
+	if code := h.run("login", "--server", srv.URL, "--no-browser", "--ca-file", caFile(t, srv)); code != 0 {
+		t.Fatalf("second login exit %d: %s", code, h.stderr)
+	}
+	for _, readOnly := range []bool{false, true} {
+		if cached, ok := h.app.store.LoadCredential(srv.URL, 7, readOnly); ok {
+			t.Errorf("read-only %v: %q is still cached from the previous session", readOnly, cached.Token)
+		}
+	}
+	h.run("credential", "--server", srv.URL, "--cluster-id", "7")
+	if !strings.Contains(h.stdout.String(), "access-3") {
+		t.Errorf("kubectl was not given a new credential: %s", h.stdout)
+	}
+	if _, ok := h.app.store.LoadCredential(other, 7, false); !ok {
+		t.Error("another server's credential was dropped")
+	}
+}
+
 func TestAnEndedSessionSaysToSignInAgain(t *testing.T) {
 	srv := newFakeServer(t)
 	h := newHarness(t)

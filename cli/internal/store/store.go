@@ -143,11 +143,16 @@ func (s Store) ForgetSession(server string) error {
 	if err := os.Remove(s.sessionPath(server)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	s.ForgetCredentials(server)
+	return nil
+}
+
+// ForgetCredentials drops every credential cached under a server.
+func (s Store) ForgetCredentials(server string) {
 	matches, _ := filepath.Glob(filepath.Join(s.CacheDir, "credentials", Key(server)+"-*.json"))
 	for _, match := range matches {
 		_ = os.Remove(match)
 	}
-	return nil
 }
 
 // SaveCredential caches a credential. Two kubectl processes may write the same
