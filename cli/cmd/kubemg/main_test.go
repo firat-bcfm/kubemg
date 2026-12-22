@@ -251,6 +251,25 @@ func TestUpdateKubeconfigWritesAnExecEntryAndRefusesDirectMode(t *testing.T) {
 	}
 }
 
+// Two clusters whose names reduce to the same characters must not share an
+// entry: the second would answer for the first one's context.
+func TestClusterNamesThatReduceAlikeKeepTheirOwnEntries(t *testing.T) {
+	names := map[string]string{}
+	for _, cluster := range []client.Cluster{
+		{ID: 1, Name: "prod-eu"}, {ID: 2, Name: "prod eu"}, {ID: 3, Name: "prod/eu"}, {ID: 4, Name: "prod-eu-2"}, {ID: 5, Name: "prod-eu~2"},
+	} {
+		entry := clusterName(cluster)
+		if other, taken := names[entry]; taken {
+			t.Errorf("%q and %q are both written as %q", other, cluster.Name, entry)
+		}
+		names[entry] = cluster.Name
+	}
+	// A name that needed no change keeps the entry it has always had.
+	if names["prod-eu"] != "prod-eu" || names["prod-eu~2"] != "prod eu" {
+		t.Errorf("entries: %v", names)
+	}
+}
+
 func TestTheExecPluginCachesAndRenews(t *testing.T) {
 	srv := newFakeServer(t)
 	h := newHarness(t)

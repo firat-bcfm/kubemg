@@ -733,7 +733,7 @@ func (a *app) addCluster(
 	// own part reduced to safe characters: a server cannot name an entry into
 	// somebody else's — and the ownership marker refuses anything it did not
 	// write even if it tried.
-	clusterEntry := entryBase(server) + "/" + safeName(cluster.Name)
+	clusterEntry := entryBase(server) + "/" + clusterName(cluster)
 	userEntry := clusterEntry + "/" + safeName(session.Username)
 	contextName := clusterEntry
 	if opts.alias != "" {
@@ -825,6 +825,18 @@ func entryBase(server string) string {
 		return parsed.Host
 	}
 	return safeName(server)
+}
+
+// clusterName is a cluster's part of its entry names. A name with characters
+// replaced also carries the id, or "prod eu" and "prod-eu" would share one entry
+// and the second to be added would answer for both. The tilde is a character
+// safeName never leaves in, so no other cluster's name can look like it.
+func clusterName(cluster client.Cluster) string {
+	safe := safeName(cluster.Name)
+	if safe == cluster.Name {
+		return safe
+	}
+	return safe + "~" + strconv.FormatUint(uint64(cluster.ID), 10)
 }
 
 // safeName reduces a name the server supplied to characters that cannot
