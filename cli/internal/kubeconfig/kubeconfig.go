@@ -331,7 +331,29 @@ func (f *File) Save() error {
 			}
 		}
 	}
-	return store.WriteFileAtomic(f.path, buf.Bytes())
+	target, err := linkTarget(f.path)
+	if err != nil {
+		return err
+	}
+	return store.WriteFileAtomic(target, buf.Bytes())
+}
+
+// linkTarget is the file a kubeconfig that is a symbolic link stands for, there
+// yet or not. The write ends in a rename, which would replace the link and leave
+// the file it names, in somebody's dotfiles, as it was.
+func linkTarget(path string) (string, error) {
+	target := path
+	for range 32 {
+		link, err := os.Readlink(target)
+		if err != nil {
+			return target, nil // not a link, or nothing there
+		}
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(target), link)
+		}
+		target = link
+	}
+	return "", fmt.Errorf("%s: too many levels of symbolic links", path)
 }
 
 // Path is the file being edited.

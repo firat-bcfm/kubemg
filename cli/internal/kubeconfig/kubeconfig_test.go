@@ -256,3 +256,51 @@ func TestAnEntryKubemgDidNotWriteIsLeftAlone(t *testing.T) {
 		t.Fatalf("another server's run replaced this one's entry: %v", err)
 	}
 }
+
+// A kubeconfig kept among somebody's dotfiles is a link to one. The write has to
+// land in the file it names, and leave the link where it is.
+func TestALinkedKubeconfigIsWrittenThroughTheLink(t *testing.T) {
+	for _, exists := range []bool{true, false} {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "dotfiles", "config")
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if exists {
+			if err := os.WriteFile(target, []byte(lived), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Two links, the second one relative, as dotfile managers write them.
+		middle, link := filepath.Join(dir, "middle"), filepath.Join(dir, "config")
+		if err := os.Symlink(filepath.Join("dotfiles", "config"), middle); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(middle, link); err != nil {
+			t.Fatal(err)
+		}
+
+		addKubemg(t, link, "https://kubemg.example.com")
+
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("target exists %v: the link was replaced (%v)", exists, err)
+		}
+		written, err := os.ReadFile(target)
+		if err != nil || !strings.Contains(string(written), "kubemg.example.com") {
+			t.Fatalf("target exists %v: the file it names was not written: %v\n%s", exists, err, written)
+		}
+		if exists && !strings.Contains(string(written), "do not lose this") {
+			t.Fatalf("what was there is gone:\n%s", written)
+		}
+	}
+}
+
+func TestALinkThatLoopsIsAnError(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "config")
+	if err := os.Symlink(link, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := linkTarget(link); err == nil {
+		t.Fatal("a link to itself was resolved")
+	}
+}
