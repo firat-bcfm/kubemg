@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { fetchCRDs } from '../api/client'
@@ -32,52 +32,45 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   const cluster = clusterId !== null ? clusters.find((entry) => entry.id === clusterId) : undefined
   // Only a cluster with a tunnel can be asked. One without keeps the fixed
   // inventory, which is also exactly what its tree draws as unreachable.
-  const readable = cluster && hasTunnel(cluster) ? cluster : undefined
+  const readableId = cluster && hasTunnel(cluster) ? cluster.id : null
 
-  const cache = useRef(new Map<number, CustomResourceDefinition[]>())
-  const [crds, setCrds] = useState<CustomResourceDefinition[] | null>(null)
-  // Bumped by refresh(), which drops the cached answer first: the effect below
-  // keys off it, so an administrator who has just changed what the sidebar
-  // offers re-reads it rather than being shown what this cache remembers.
-  const [reloads, setReloads] = useState(0)
+  // What each cluster answered, by cluster. One with no entry has not been asked
+  // or has not answered, and that is kept apart from "it has none": a page
+  // opened on a custom resource waits through the first and leaves on the
+  // second. A tunnel that drops takes nothing away from an answer already here.
+  const [answers, setAnswers] = useState<ReadonlyMap<number, CustomResourceDefinition[]>>(new Map())
+  const crds = clusterId === null ? null : (answers.get(clusterId) ?? null)
 
+  // Also re-runs when refresh() drops an answer, so an administrator who has
+  // just changed what the sidebar offers re-reads it.
   useEffect(() => {
-    if (!readable) {
-      setCrds([])
-      return
-    }
-
-    const cached = cache.current.get(readable.id)
-    if (cached) {
-      setCrds(cached)
-      return
-    }
+    if (readableId === null || answers.has(readableId)) return
 
     let cancelled = false
-    setCrds(null)
+    const settle = (result: CustomResourceDefinition[]) => {
+      if (!cancelled) setAnswers((previous) => new Map(previous).set(readableId, result))
+    }
 
-    fetchCRDs(readable.id)
-      .then((result) => {
-        cache.current.set(readable.id, result)
-        if (!cancelled) setCrds(result)
-      })
-      .catch(() => {
-        // A namespace-scoped grant cannot list CRDs cluster-wide, and that is a
-        // legitimate answer: the tree keeps its fixed inventory. It is cached
-        // like any other, so the refusal is not re-asked on every navigation.
-        cache.current.set(readable.id, [])
-        if (!cancelled) setCrds([])
-      })
+    fetchCRDs(readableId)
+      .then(settle)
+      // A namespace-scoped grant cannot list CRDs cluster-wide, and that is a
+      // legitimate answer: the tree keeps its fixed inventory. It is cached
+      // like any other, so the refusal is not re-asked on every navigation.
+      .catch(() => settle([]))
 
     return () => {
       cancelled = true
     }
-  }, [readable, reloads])
+  }, [readableId, answers])
 
   const refresh = useCallback(() => {
-    if (readable) cache.current.delete(readable.id)
-    setReloads((count) => count + 1)
-  }, [readable])
+    if (readableId === null) return
+    setAnswers((previous) => {
+      const next = new Map(previous)
+      next.delete(readableId)
+      return next
+    })
+  }, [readableId])
 
   const value = useMemo<InventoryState>(() => {
     // A kind an administrator took off this cluster's list is off it for
